@@ -3,6 +3,7 @@ package com.repl.bubbledrawer.data
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageInfo
@@ -298,6 +299,15 @@ private fun ApplicationInfo.isAvailable(): Boolean =
         flags and ApplicationInfo.FLAG_SUSPENDED == 0
 
 /**
+ * Only for launcher queries without MATCH_DISABLED_COMPONENTS: PackageManager has already
+ * checked the per-user component override. ActivityInfo.enabled retains the manifest default,
+ * so rechecking it drops runtime-enabled icon aliases (e.g. AyuGram's alternate icons).
+ * Package availability is separate: suspended/uninstalled/disabled apps must still be hidden.
+ */
+internal fun ActivityInfo.isAvailableResolvedLauncher(): Boolean =
+    applicationInfo?.isAvailable() != false
+
+/**
  * Enumerates launchable apps across all user profiles (including HyperOS XSpace 999)
  * and caches icons with official badges.
  *
@@ -406,7 +416,7 @@ class AppRepository(
             val activities = MultiUserHelper.queryLauncherActivitiesForUser(context, userId)
             for (ri in activities) {
                 val actInfo = ri.activityInfo ?: continue
-                if (!actInfo.enabled || actInfo.applicationInfo?.isAvailable() == false) continue
+                if (!actInfo.isAvailableResolvedLauncher()) continue
                 val pkg = actInfo.packageName ?: continue
                 if (pkg == own) continue
                 val key = "$pkg#$userId"
@@ -457,8 +467,9 @@ class AppRepository(
             val main = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val list = runCatching { pm.queryIntentActivities(main, 0) }.getOrNull().orEmpty()
             for (ri in list) {
-                val pkg = ri.activityInfo?.packageName ?: continue
-                if (ri.activityInfo?.enabled == false || ri.activityInfo?.applicationInfo?.isAvailable() == false) continue
+                val actInfo = ri.activityInfo ?: continue
+                val pkg = actInfo.packageName ?: continue
+                if (!actInfo.isAvailableResolvedLauncher()) continue
                 if (pkg == own) continue
                 val key = "$pkg#0"
                 if (!seenKeys.add(key)) continue

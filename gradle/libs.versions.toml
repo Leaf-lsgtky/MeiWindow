@@ -34,6 +34,7 @@ hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", vers
 libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposed" }
 libxposed-service = { module = "io.github.libxposed:service", version.ref = "libxposed" }
 junit = { module = "junit:junit", version = "4.13.2" }
+mockito = { module = "org.mockito:mockito-subclass", version = "5.20.0" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
