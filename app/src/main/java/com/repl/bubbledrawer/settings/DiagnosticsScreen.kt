@@ -6,10 +6,8 @@ import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,28 +33,17 @@ import com.repl.bubbledrawer.diagnostics.ModuleLogDiagnosis
 import com.repl.bubbledrawer.diagnostics.ModuleLogSource
 import com.repl.bubbledrawer.ui.component.CardItem
 import com.repl.bubbledrawer.ui.component.StatusBadge
+import com.repl.bubbledrawer.ui.component.TopBarIconButton
 import com.repl.bubbledrawer.ui.component.groupedCardItems
 import com.repl.bubbledrawer.ui.theme.StatusColors
-import com.repl.bubbledrawer.ui.util.BlurredBar
 import com.repl.bubbledrawer.ui.util.LeadSpacer
 import com.repl.bubbledrawer.ui.util.PageBottomSpacer
-import com.repl.bubbledrawer.ui.util.barColor
-import com.repl.bubbledrawer.ui.util.horizontalCutoutPadding
-import com.repl.bubbledrawer.ui.util.pageBackdrop
-import com.repl.bubbledrawer.ui.util.pageContentPadding
-import com.repl.bubbledrawer.ui.util.pageScroll
-import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
+import com.repl.bubbledrawer.ui.util.PageScaffold
 import com.repl.bubbledrawer.xposed.SettingsUiState
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.glass.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -74,11 +61,8 @@ fun DiagnosticsScreen(
     state: SettingsUiState,
     actions: SettingsActions,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scrollBehavior = MiuixScrollBehavior()
-    val backdrop = rememberBlurBackdrop()
 
     var attempt by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(true) }
@@ -103,42 +87,17 @@ fun DiagnosticsScreen(
         running = false
     }
 
-    Scaffold(
-        topBar = {
-            BlurredBar(backdrop = backdrop, scrollBehavior = scrollBehavior) {
-                TopAppBar(
-                    title = stringResource(R.string.diagnosis_title),
-                    color = barColor(backdrop != null),
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        IconButton(onClick = onBack) {
-                            Icon(
-                                imageVector = MiuixIcons.Back,
-                                contentDescription = stringResource(R.string.back),
-                            )
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = { attempt++ }) {
-                            Icon(
-                                imageVector = MiuixIcons.Refresh,
-                                contentDescription = stringResource(R.string.diagnosis_rerun),
-                            )
-                        }
-                    },
-                )
-            }
+    PageScaffold(
+        title = stringResource(R.string.diagnosis_title),
+        onBack = onBack,
+        actions = {
+            TopBarIconButton(
+                onClick = { attempt++ },
+                glassIcon = MiuixIcons.Glass.Refresh,
+                contentDescription = stringResource(R.string.diagnosis_rerun),
+            )
         },
-        modifier = modifier,
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .horizontalCutoutPadding()
-                .pageBackdrop(backdrop)
-                .pageScroll(scrollBehavior),
-            contentPadding = pageContentPadding(innerPadding),
-        ) {
+    ) {
             item(key = "diag-lead") { LeadSpacer() }
 
             item(key = "diag-summary") {
@@ -222,7 +181,6 @@ fun DiagnosticsScreen(
             }
 
             item(key = "diag-bottom") { PageBottomSpacer() }
-        }
     }
 }
 

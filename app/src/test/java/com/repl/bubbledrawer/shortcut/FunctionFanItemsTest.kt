@@ -69,10 +69,43 @@ class FunctionFanItemsTest {
 
     @Test
     fun duplicatesInTheSelectionDoNotDuplicateTiles() {
-        // 键是唯一的（存储层去重过），但万一重复了也不该出现两枚一样的 tile —— 扇形位置很贵。
+        // 兼容历史/异常数据：重复收藏不能多占一个格位。
         val key = "com.a#one"
         val items = FunctionFanItems.resolve(listOf(key, key), listOf(detail(key, "A")), cached = { null })
-        assertEquals(2, items.size)
-        assertEquals(listOf(key, key), items.map { it.pinKey })
+        assertEquals(1, items.size)
+        assertEquals(listOf(key), items.map { it.pinKey })
+    }
+
+    @Test
+    fun uninstalledHostsAreSkippedBeforePaginationEvenWithStaleDetails() {
+        val keys = listOf("com.a#first", "com.gone#second", "com.b#third")
+        val items = FunctionFanItems.resolve(
+            keys = keys,
+            details = keys.map { detail(it, it) },
+            isPackageAvailable = { it != "com.gone" },
+            cached = { key -> detail(key, "旧枚举") },
+        )
+        assertEquals(listOf(keys[0], keys[2]), items.map { it.pinKey })
+    }
+
+    @Test
+    fun disabledLiveShortcutCannotFallBackToEnabledOldDetails() {
+        val key = "com.a#one"
+        val items = FunctionFanItems.resolve(listOf(key), listOf(detail(key, "旧详情"))) {
+            detail(key, "已禁用").copy(isEnabled = false)
+        }
+        assertEquals(emptyList<ShortcutItem>(), items)
+    }
+
+    @Test
+    fun builtInPaymentSurvivesWithoutALaunchableHostApp() {
+        val key = AggregatePayment.PIN_KEY
+        val items = FunctionFanItems.resolve(
+            keys = listOf("com.gone#one", key),
+            details = emptyList(),
+            isPackageAvailable = { false },
+            cached = { null },
+        )
+        assertEquals(listOf(key), items.map { it.pinKey })
     }
 }

@@ -2,17 +2,21 @@ package com.repl.bubbledrawer.pin
 
 import android.content.res.Configuration
 import android.graphics.drawable.Drawable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,13 +24,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -35,15 +41,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -51,6 +56,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -59,31 +65,26 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlur
 import com.repl.bubbledrawer.R
 import com.repl.bubbledrawer.pinyin.BubbleApp
 import com.repl.bubbledrawer.shortcut.AggregatePayment
@@ -91,27 +92,35 @@ import com.repl.bubbledrawer.shortcut.ShortcutBridge
 import com.repl.bubbledrawer.shortcut.ShortcutItem
 import com.repl.bubbledrawer.shortcut.ShortcutRepository
 import com.repl.bubbledrawer.ui.component.AppIcon
-import com.repl.bubbledrawer.ui.component.MiuixSearchBar
-import com.repl.bubbledrawer.ui.component.SearchCloseButton
+import com.repl.bubbledrawer.ui.component.AdaptiveTopAppBar
+import com.repl.bubbledrawer.ui.component.TopBarIconButton
 import com.repl.bubbledrawer.ui.theme.StatusColors
 import com.repl.bubbledrawer.ui.util.BlurredBar
+import com.repl.bubbledrawer.ui.util.LocalBlurEnabled
+import com.repl.bubbledrawer.ui.util.LocalTopBarExtraTopInset
 import com.repl.bubbledrawer.ui.util.PageBottomSpacer
 import com.repl.bubbledrawer.ui.util.horizontalCutoutPadding
 import com.repl.bubbledrawer.ui.util.pageBackdrop
 import com.repl.bubbledrawer.ui.util.pageScroll
+import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlay
+import top.yukonga.miuix.kmp.glass.GlassSearchOverlayDefaults
+import top.yukonga.miuix.kmp.glass.GlassSegmentedTabRow
+import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
+import top.yukonga.miuix.kmp.glass.glassSearchBarTransition
+import top.yukonga.miuix.kmp.glass.rememberGlassSearchBarAlpha
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ListView
-import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.glass.MultiSelect
+import top.yukonga.miuix.kmp.icon.glass.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class Chrome { ACTIVITY, PANEL }
@@ -152,67 +161,46 @@ fun PinManageScreen(
 ) {
     val appsGridState = rememberLazyGridState()
     val fnsGridState = rememberLazyGridState()
+    val searchBarAlpha = rememberGlassSearchBarAlpha(model.isSearching)
+    val pageVisible by remember(model, searchBarAlpha) {
+        computedStateOf { !model.isSearching || searchBarAlpha.value > 0f }
+    }
     // 折叠后的 cell 列表（推荐 / 收藏各最多 Sections.VISIBLE_MAX 个）：网格、收藏区、字母条、
     // 拖拽落点**必须用同一份**，否则字母条按下标跳转、拖拽按下标换位都会落到别的地方去。
     val visibleCells = remember(model.cells, model.pinsExpanded, model.recommendExpanded) { model.visibleCells }
-    // 拖拽落点由 [PinDragState] 在按下那一刻向 model 现取，不能把首次组合时的 `visibleCells`
-    // 冻进 lambda —— 应用列表是异步装进来的，首帧往往是空的（用户 2026-10-16 的反馈）。
-    val drag = remember(model) { PinDragState(model) }
+    val unpinnedSection = remember(visibleCells) {
+        visibleCells.dropWhile { it !is Cell.Label }
+    }
+    val functionGroups = model.groupedFunctions
     val title = stringResource(R.string.slide_launch_app_settings_title)
-    // 顶部共用收藏区在功能页上装的是「已选功能」，提示语跟着换 —— 否则功能页写着「暂无收藏应用」。
-    val headText = if (model.selectedTab == 1) {
-        stringResource(R.string.pinned_functions_title)
-    } else {
-        stringResource(R.string.slide_launch_app_has_selected)
+    // Tabs sample only the plain page background; the top bar can safely sample the
+    // whole grid, including its scrolling Glass tab item, without recording a cycle.
+    val tabBackdrop = rememberBlurBackdrop()
+    // Move the same tab composition between grids so its native indicator/drag
+    // animation is preserved instead of being recreated at the new selection.
+    val sharedTabs = remember(tabBackdrop) {
+        movableContentOf<Int, (Int) -> Unit> { selectedTab, onSelect ->
+            CapsuleTabRow(
+                selectedTabIndex = selectedTab,
+                onTabSelected = onSelect,
+                backdrop = tabBackdrop,
+            )
+        }
     }
-    val emptyText = if (model.selectedTab == 1) {
-        stringResource(R.string.pinned_functions_empty)
-    } else {
-        stringResource(R.string.settings_tips_click_to_add_app)
-    }
+    val drag = remember(model) { PinDragState(model) }
+    var sharedPinsHeightPx by remember { mutableIntStateOf(0) }
+    var catalogWidthPx by remember { mutableIntStateOf(0) }
+    val catalogTransition = updateTransition(model.selectedTab, label = "pin_catalog")
+    val catalogPosition = catalogTransition.animateFloat(
+        transitionSpec = { tween(300, easing = EaseInOut) },
+        label = "catalog_position",
+    ) { it.toFloat() }
 
     val coroutineScope = rememberCoroutineScope()
     var letterScrollJob by remember { mutableStateOf<Job?>(null) }
-    val pagerState = rememberPagerState(initialPage = model.selectedTab) { 2 }
 
     LaunchedEffect(model.isSearching, model.selectedTab) {
         letterScrollJob?.cancel()
-    }
-
-    // 页面与 Tab 状态同步：Pager 滑动或动画结束后更新 model.selectedTab
-    LaunchedEffect(pagerState.currentPage) {
-        if (model.selectedTab != pagerState.currentPage) {
-            model.selectTab(pagerState.currentPage)
-        }
-    }
-    LaunchedEffect(model.selectedTab) {
-        if (pagerState.currentPage != model.selectedTab && !pagerState.isScrollInProgress) {
-            pagerState.scrollToPage(model.selectedTab)
-        }
-    }
-
-    // 数据就绪时重置在最顶部，杜绝冷启动时锚定到底部的 Bug
-    var appsHasScrolledToTop by remember { mutableStateOf(false) }
-    LaunchedEffect(model.cells.isNotEmpty()) {
-        if (!appsHasScrolledToTop && model.cells.isNotEmpty()) {
-            appsHasScrolledToTop = true
-            appsGridState.scrollToItem(0)
-        }
-    }
-    var fnsHasScrolledToTop by remember { mutableStateOf(false) }
-    LaunchedEffect(model.groupedFunctions.isNotEmpty()) {
-        if (!fnsHasScrolledToTop && model.groupedFunctions.isNotEmpty()) {
-            fnsHasScrolledToTop = true
-            fnsGridState.scrollToItem(0)
-        }
-    }
-
-    // 搜索：结果列表与整页共用同一个 LazyGridState，从列表深处进入搜索（或改关键词）时必须回顶，
-    // 否则用户看到的是命中结果里靠后的那几条 —— 看起来就像"没搜到"。
-    LaunchedEffect(model.isSearching, model.searchQuery, model.selectedTab) {
-        if (model.isSearching) {
-            runCatching { (if (model.selectedTab == 0) appsGridState else fnsGridState).scrollToItem(0) }
-        }
     }
 
     val configuration = LocalConfiguration.current
@@ -220,316 +208,138 @@ fun PinManageScreen(
     val gridSpan = if (isLandscape) 6 else 4
 
     val density = LocalDensity.current
-    val topContentPadding = if (chrome == Chrome.PANEL) 56.dp else topPadding.calculateTopPadding()
-    val topContentPaddingPx = with(density) { topContentPadding.toPx() }
-
-    // 估算收藏区域高度，确保首帧布局零抖动（用折叠后的列表：折叠时高度就是 20 个那么大）
-    val pinnedAppsCount = remember(visibleCells) {
-        visibleCells.takeWhile { it !is Cell.Label }.count { it is Cell.Pin }
+    val initialPanelBarHeightPx = WindowInsets.systemBars.getTop(density) + with(density) {
+        (TopAppBarDefaults.CollapsedHeight + TopAppBarDefaults.LargeTitleBottomPadding)
+            .roundToPx()
     }
-    val pinnedFnsCount = model.pinnedFunctions.size
-    val totalPinned = pinnedAppsCount + pinnedFnsCount
-    val estimatedHeightPx = with(density) {
-        val rows = if (totalPinned == 0) 0 else (totalPinned + gridSpan - 1) / gridSpan
-        (44.dp + if (totalPinned == 0) 110.dp else (rows * 88).dp).toPx()
+    var panelBarHeightPx by remember(density, initialPanelBarHeightPx) {
+        mutableIntStateOf(initialPanelBarHeightPx)
     }
-    var sharedPinsContentHeightPx by remember { mutableFloatStateOf(estimatedHeightPx) }
-    var headerOffsetPx by remember { mutableFloatStateOf(0f) }
+    // The first list item starts below the measured bar and its progressive band.
+    val topContentPadding = (if (chrome == Chrome.PANEL) {
+        with(density) { panelBarHeightPx.toDp() }
+    } else {
+        topPadding.calculateTopPadding()
+    }) + GlassTopAppBarDefaults.BandOverhang
 
-    // NestedScroll 实现：手势上滑时连续平滑折叠收藏区域，绝不提前突变吸顶；
-    // 列表滑到顶端后再下拉时平滑展开收藏区域
-    val nestedScrollConnection = remember(sharedPinsContentHeightPx) {
-        object : NestedScrollConnection {
-            /** 被"列表不在顶部"挡掉的展开，仅用于取证（一秒一行）。 */
-            private var lastBlockedLogAt = 0L
-
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) letterScrollJob?.cancel()
-                val delta = available.y
-                val minOffset = -sharedPinsContentHeightPx
-                return if (delta < 0 && headerOffsetPx > minOffset && minOffset < 0f) {
-                    val newOffset = (headerOffsetPx + delta).coerceIn(minOffset, 0f)
-                    val consumed = newOffset - headerOffsetPx
-                    headerOffsetPx = newOffset
-                    Offset(0f, consumed)
-                } else {
-                    Offset.Zero
-                }
-            }
-
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                val delta = available.y
-                val minOffset = -sharedPinsContentHeightPx
-                if (delta <= 0f || headerOffsetPx >= 0f) return Offset.Zero
-                // 只有**列表真的回到顶**时才把收藏区拉回来。
-                //
-                // 用户 2026-10-18：「在收藏上滑，当应用/功能 tabrow 到顶后继续上滑，整个页面会下滑」。
-                // 收藏区展开会同时把 Pager 往下推（`pagerY = 收藏高度 + headerOffset`），所以只要
-                // 在列表还滚着的时候展开一次，整页就跟着往下一沉；那种残余位移属于上一笔手势的尾巴，
-                // 不该改变页面结构。这也正是 A29 里写的顺序：先回到顶，再展开。
-                val grid = if (model.selectedTab == 0) appsGridState else fnsGridState
-                val atTop = grid.firstVisibleItemIndex == 0 && grid.firstVisibleItemScrollOffset == 0
-                if (!atTop) {
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (now - lastBlockedLogAt >= 1000L) {
-                        lastBlockedLogAt = now
-                        android.util.Log.i(
-                            "BubbleDrawer",
-                            "PINS_EXPAND_BLOCKED first=${grid.firstVisibleItemIndex}" +
-                                " off=${grid.firstVisibleItemScrollOffset} delta=$delta",
-                        )
-                    }
-                    return Offset.Zero
-                }
-                val newOffset = (headerOffsetPx + delta).coerceIn(minOffset, 0f)
-                val consumed = newOffset - headerOffsetPx
-                headerOffsetPx = newOffset
-                return Offset(0f, consumed)
-            }
-        }
+    val activeGridState = if (model.selectedTab == 0) appsGridState else fnsGridState
+    val isContentScrolled by remember(activeGridState) {
+        computedStateOf { activeGridState.canScrollBackward }
     }
-
-    val tabRowHeightDp = 52.dp
-    val tabRowY = (topContentPaddingPx + sharedPinsContentHeightPx + headerOffsetPx)
-        .coerceAtLeast(topContentPaddingPx)
-    val pinsY = topContentPaddingPx + headerOffsetPx
-    val pagerY = (sharedPinsContentHeightPx + headerOffsetPx).coerceAtLeast(0f)
-
-    // One animation owns both the header and grid. Scrubbing to another letter cancels
-    // the old destination immediately instead of queuing several header animations.
-    val scrollToSection: (LazyGridState, Int, Boolean) -> Unit = { grid, index, showPins ->
+    val scrollToSection: (LazyGridState, Int) -> Unit = { grid, index ->
         letterScrollJob?.cancel()
-        letterScrollJob = coroutineScope.launch {
-            coroutineScope {
-                launch {
-                    val target = if (showPins) 0f else -sharedPinsContentHeightPx
-                    Animatable(headerOffsetPx).animateTo(target, tween(220)) {
-                        headerOffsetPx = value.coerceIn(-sharedPinsContentHeightPx, 0f)
-                    }
-                }
-                // LazyGrid already positions offset=0 below its contentPadding (the two bars).
-                // A negative bar-height offset here would add that space a second time.
-                launch { grid.animateScrollToItem(index) }
-            }
-        }
+        letterScrollJob = coroutineScope.launch { grid.animateScrollToItem(index) }
     }
-
-    // 收藏区是**盖在 Pager 上面**的一层（视觉上是"可折叠的表头"），所以手指落在它上面时，下面那个
-    // LazyVerticalGrid 根本收不到手势 —— 收藏一多、这块把可视区盖满，整页就滑不动了。
-    // 用户 2026-10-17：「收藏的应用那一块不响应上下滑动手势」（面板里尤其明显：62% 的窗口高度，
-    // 几行收藏就把 TabRow 与 A-Z 列表全挡住）。
-    //
-    // 这里把落在这块上的竖直拖动接回**同一条**滚动链：它自己就是一个 `scrollable`（状态 = 当前页
-    // 那个网格），于是外层 nestedScroll 照常先折叠收藏区、剩下的再滚网格；长按排序进行中把它关掉，
-    // 让拖动排序先拿到手势（收藏区里的 pointerInput 在更内层，Main 阶段本来就先收到事件，这里只是双保险）。
-    //
-    // 注意：`LazyVerticalGrid` 内部用 `ScrollableDefaults.reverseDirection(..., reverseLayout = false)`
-    //（即 `reverseDirection = true`：手指上滑 delta<0 → 列表向后滚 +delta，手指下滑 delta>0 → 列表回顶 -delta）。
-    // 这里若用默认的 `reverseDirection = false`，在收藏区下滑会把 +delta 传给网格导致下方列表反而往上滚，
-    // 且永远到不了顶部的 `overScrollVertical()` 触顶回弹！
-    val activeGridState: LazyGridState = if (model.selectedTab == 0) appsGridState else fnsGridState
-    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
-    val reverseScrollDirection = ScrollableDefaults.reverseDirection(
-        layoutDirection = layoutDirection,
-        orientation = Orientation.Vertical,
-        reverseScrolling = false,
-    )
-    val pinsScrollModifier = Modifier
-        .scrollable(
-            state = activeGridState,
-            orientation = Orientation.Vertical,
-            enabled = !drag.isDragging,
-            reverseDirection = reverseScrollDirection,
-            flingBehavior = ScrollableDefaults.flingBehavior(),
-        )
-
-    // 需求 10：切换页面时回顶，但回的是不含收藏的顶，应用/功能在平移的时候自己平移到上面（不含收藏的顶），收藏不跟着平移！
     val switchTab: (Int) -> Unit = { targetPage ->
         letterScrollJob?.cancel()
-        if (pagerState.currentPage != targetPage || model.selectedTab != targetPage) {
-            model.selectTab(targetPage)
-            coroutineScope.launch {
-                // 1. 如果当前处于展开收藏状态，平滑折叠收藏区域至 TabRow 吸顶（回不含收藏的顶）
-                if (sharedPinsContentHeightPx > 0f && headerOffsetPx > -sharedPinsContentHeightPx) {
-                    launch {
-                        Animatable(headerOffsetPx).animateTo(-sharedPinsContentHeightPx) {
-                            headerOffsetPx = value
-                        }
-                    }
-                }
-                // 2. 目标网格回滚到第 0 项（无需等待，放子协程非阻塞执行）
-                launch {
-                    runCatching {
-                        if (targetPage == 0) {
-                            appsGridState.scrollToItem(0)
-                        } else {
-                            fnsGridState.scrollToItem(0)
-                        }
-                    }
-                }
-                // 3. 执行平移动画切换 Pager
-                pagerState.animateScrollToPage(targetPage)
+        if (model.selectedTab != targetPage) {
+            // The shared header must stay at the same vertical position through a tab
+            // switch. Only align it while visible; never collapse it or scroll it away.
+            if (activeGridState.firstVisibleItemIndex < 2) {
+                val targetGrid = if (targetPage == 0) appsGridState else fnsGridState
+                targetGrid.requestScrollToItem(
+                    activeGridState.firstVisibleItemIndex,
+                    activeGridState.firstVisibleItemScrollOffset,
+                )
             }
+            model.selectTab(targetPage)
         }
     }
 
     Box(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MiuixTheme.colorScheme.surface),
     ) {
-        if (model.isSearching) {
-            // 搜索模式：直接展示当前 Tab 的搜索结果，不显示 TabRow 与 Pager
-            val searchGridState = if (model.selectedTab == 0) appsGridState else fnsGridState
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(gridSpan),
-                state = searchGridState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageBackdrop(backdrop)
-                    .horizontalCutoutPadding()
-                    .pageScroll(scrollBehavior),
-                contentPadding = PaddingValues(
-                    start = 14.dp,
-                    end = 14.dp,
-                    top = topContentPadding + 8.dp,
-                    bottom = 16.dp,
-                ),
-            ) {
-                if (model.selectedTab == 0) {
-                    itemsIndexed(
-                        items = model.displayedCells,
-                        key = { _, cell -> cellKey(cell) },
-                        contentType = { _, cell ->
-                            when (cell) {
-                                is Cell.PinHead -> 0
-                                is Cell.EmptyHint -> 1
-                                is Cell.Label -> 2
-                                is Cell.Pin -> 3
-                                is Cell.App -> 4
-                                is Cell.Expand -> 5
-                            }
-                        },
-                        span = { _, cell ->
-                            if (cell is Cell.Pin || cell is Cell.App) GridItemSpan(1) else GridItemSpan(gridSpan)
-                        },
-                    ) { _, cell ->
-                        val cellModifier = if (model.manageMode) Modifier.animateItem() else Modifier
-                        when (cell) {
-                            is Cell.PinHead -> HeadRow(headText)
-                            is Cell.EmptyHint -> EmptyHintRow(emptyText)
-                            is Cell.Label -> LabelRow(cell.text)
-                            is Cell.Expand -> SectionExpandRow(
-                                onToggle = {
-                                    if (cell.section == Sections.PIN_SECTION) {
-                                        model.togglePinsExpanded()
-                                    } else {
-                                        model.toggleRecommendExpanded()
-                                    }
-                                },
-                            )
-                            is Cell.Pin -> PinCell(
-                                app = cell.app,
-                                model = model,
-                                drag = drag,
-                                manageMode = model.manageMode,
-                                iconDp = iconDp,
-                                textSp = textSp,
-                                onTap = { if (model.manageMode) model.togglePin(cell.app) else onLaunch(cell.app) },
-                                modifier = cellModifier,
-                            )
-                            is Cell.App -> AppCell(
-                                app = cell.app,
-                                manageMode = model.manageMode,
-                                pinned = model.isPinned(cell.app),
-                                iconDp = iconDp,
-                                textSp = textSp,
-                                cloneBadge = model.cloneBadge,
-                                onTap = { if (model.manageMode) model.togglePin(cell.app) else onLaunch(cell.app) },
-                                modifier = cellModifier,
-                            )
-                        }
-                    }
-                } else {
-                    if (model.groupedFunctions.isEmpty()) {
-                        item(key = "shortcut_search_empty", span = { GridItemSpan(gridSpan) }) {
-                            LabelRow(stringResource(R.string.search_no_result))
-                        }
-                    } else {
-                        model.groupedFunctions.forEach { group ->
-                            item(key = "search_fn_group_${group.appName}", span = { GridItemSpan(gridSpan) }) {
-                                LabelRow(group.appName)
-                            }
-                            items(
-                                items = group.items,
-                                key = { "search_fn_${group.appName}_${it.pinKey}" },
-                                span = { GridItemSpan(1) },
-                            ) { item ->
-                                ShortcutCell(
-                                    item = item,
-                                    iconDp = iconDp,
-                                    textSp = textSp,
-                                    onTap = {
-                                        if (model.manageMode) {
-                                            model.toggleFunctionPin(item)
-                                        } else {
-                                            onLaunchShortcut?.invoke(item)
-                                        }
-                                    },
-                                    showAppBadge = false,
-                                    showBadge = model.manageMode,
-                                    isPinned = model.isFunctionPinned(item),
-                                )
-                            }
-                        }
-                    }
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .pageBackdrop(tabBackdrop)
+                .background(MiuixTheme.colorScheme.surface),
+        )
+        // The normal scene fades independently of its sibling search overlay. Keep it
+        // composed through the fade so the stock search transition is not cut short.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    alpha = if (chrome == Chrome.PANEL) searchBarAlpha.value else 1f
                 }
-                item(key = "bottom_search", span = { GridItemSpan(gridSpan) }) { PageBottomSpacer() }
-            }
-        } else {
-            // 统一滚动与触顶/触底回弹容器：
-            // `pageScroll(scrollBehavior)`（内含 `overScrollVertical()` 与顶栏 `nestedScroll`）放在
-            // `nestedScroll(nestedScrollConnection)` 外层，包裹 LAYER 1（Pager + 收藏区）与 LAYER 2（TabRow）。
-            // 这样无论手势从收藏区、TabRow 还是下方网格发起：
-            //  - 上滑先折叠收藏区，完全折叠后无缝驱动下方网格上滚，到底部触发触底回弹；
-            //  - 下滑先将下方网格滚回顶部，再平滑展开收藏区，完全展开后剩余下拉量进入外层 `overScrollVertical()`，
-            //    让收藏区、TabRow 与下方网格作为一个整体共同触发触顶回弹！
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageScroll(scrollBehavior)
-                    .nestedScroll(nestedScrollConnection),
-            ) {
-            // LAYER 1: Background content (PRODUCER)
-            // HorizontalPager + SharedPinsSection 都在 pageBackdrop 内部，被顶栏和 TabRow 作为模糊源进行采样
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pageBackdrop(backdrop),
-            ) {
-                // 1. HorizontalPager 全屏展开，初始伴随收藏高度下移；上滑时平滑吸顶至 y = 0
-                // 滚动项向上平滑穿透至 TabRow 背后与 TopBar 背后，完美激活局部磨砂模糊与顶部渐进模糊！
-                HorizontalPager(
-                    state = pagerState,
-                    userScrollEnabled = false,
+                .then(if (model.isSearching) Modifier.clearAndSetSemantics { } else Modifier),
+        ) {
+            if (pageVisible) {
+                catalogTransition.AnimatedContent(
+                    // The grids stay stationary. Only catalog items below the shared
+                    // favorites/tabs animate, retaining the outgoing items until done.
+                    transitionSpec = {
+                        EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished
+                    },
+                    contentAlignment = Alignment.TopStart,
                     modifier = Modifier
                         .fillMaxSize()
-                        .offset { IntOffset(0, pagerY.toInt()) },
+                        .clipToBounds()
+                        .onSizeChanged { catalogWidthPx = it.width }
+                        .pageScroll(scrollBehavior)
+                        .pageBackdrop(backdrop),
                 ) { page ->
-                    if (page == 0) {
-                        // 应用页：推荐与 A-Z 应用列表
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(gridSpan),
-                            state = appsGridState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .horizontalCutoutPadding(),
-                            contentPadding = PaddingValues(
-                                start = 14.dp,
-                                end = 14.dp,
-                                top = topContentPadding + tabRowHeightDp,
-                                bottom = topContentPadding + 16.dp,
-                            ),
-                        ) {
-                            val unpinnedSection = visibleCells.dropWhile { it !is Cell.Label }
+                    val catalogOffset = { (page - catalogPosition.value) * catalogWidthPx }
+                    val gridState = if (page == 0) appsGridState else fnsGridState
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(gridSpan),
+                        state = gridState,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .horizontalCutoutPadding(),
+                        contentPadding = PaddingValues(
+                            start = 14.dp,
+                            end = 14.dp,
+                            top = topContentPadding,
+                            bottom = 16.dp,
+                        ),
+                        overscrollEffect = null,
+                        userScrollEnabled = page == model.selectedTab,
+                    ) {
+                        // These are normal full-span items: one vertical scroll owner for
+                        // favorites, tabs, recommendations and the catalog, with no pinning.
+                        item(key = "shared_pins", contentType = "shared_pins", span = { GridItemSpan(gridSpan) }) {
+                            // Compose the shared header once, on the active grid. The
+                            // outgoing grid only reserves its space during the slide.
+                            if (page == model.selectedTab) {
+                                Box(Modifier.onSizeChanged { sharedPinsHeightPx = it.height }) {
+                                    SharedPinsSection(
+                                        model = model,
+                                        cells = visibleCells,
+                                        drag = drag,
+                                        gridSpan = gridSpan,
+                                        headText = stringResource(
+                                            if (page == 0) R.string.slide_launch_app_has_selected else R.string.pinned_functions_title,
+                                        ),
+                                        emptyText = stringResource(
+                                            if (page == 0) R.string.settings_tips_click_to_add_app else R.string.pinned_functions_empty,
+                                        ),
+                                        iconDp = iconDp,
+                                        textSp = textSp,
+                                        onLaunch = onLaunch,
+                                        onLaunchShortcut = onLaunchShortcut,
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.height(with(density) { sharedPinsHeightPx.toDp() }))
+                            }
+                        }
+                        item(key = "page_tabs", contentType = "page_tabs", span = { GridItemSpan(gridSpan) }) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (page == model.selectedTab) {
+                                    sharedTabs(model.selectedTab, switchTab)
+                                }
+                            }
+                        }
+                        if (page == 0) {
                             itemsIndexed(
                                 items = unpinnedSection,
                                 key = { _, cell -> cellKey(cell) },
@@ -546,96 +356,90 @@ fun PinManageScreen(
                                 },
                             ) { _, cell ->
                                 val cellModifier = if (model.manageMode) Modifier.animateItem() else Modifier
-                                when (cell) {
-                                    is Cell.Label -> LabelRow(cell.text)
-                                    is Cell.Expand -> SectionExpandRow(
-                                        onToggle = {
-                                            if (cell.section == Sections.PIN_SECTION) {
-                                                model.togglePinsExpanded()
-                                            } else {
-                                                model.toggleRecommendExpanded()
-                                            }
-                                        },
-                                    )
-                                    is Cell.App -> AppCell(
-                                        app = cell.app,
-                                        manageMode = model.manageMode,
-                                        pinned = model.isPinned(cell.app),
-                                        iconDp = iconDp,
-                                        textSp = textSp,
-                                        cloneBadge = model.cloneBadge,
-                                        onTap = {
-                                            if (model.manageMode) model.togglePin(cell.app)
-                                            else onLaunch(cell.app)
-                                        },
-                                        modifier = cellModifier,
-                                    )
-                                    else -> {}
+                                SlidingCatalogItem(catalogOffset, cellModifier) {
+                                    when (cell) {
+                                        is Cell.Label -> LabelRow(cell.text)
+                                        is Cell.Expand -> SectionExpandRow(
+                                            onToggle = {
+                                                if (cell.section == Sections.PIN_SECTION) {
+                                                    model.togglePinsExpanded()
+                                                } else {
+                                                    model.toggleRecommendExpanded()
+                                                }
+                                            },
+                                        )
+                                        is Cell.App -> AppCell(
+                                            app = cell.app,
+                                            manageMode = model.manageMode,
+                                            pinned = model.isPinned(cell.app),
+                                            iconDp = iconDp,
+                                            textSp = textSp,
+                                            cloneBadge = model.cloneBadge,
+                                            onTap = {
+                                                if (model.manageMode) model.togglePin(cell.app)
+                                                else onLaunch(cell.app)
+                                            },
+                                        )
+                                        else -> {}
+                                    }
                                 }
                             }
                             if (unpinnedSection.isNotEmpty()) {
                                 item(key = "bottom_apps", span = { GridItemSpan(gridSpan) }) { PageBottomSpacer() }
                             }
-                        }
-                    } else {
-                        // 功能页：以应用名称为小标题作为分类，应用名称使用拼音排序 (小标题样式与 A-Z 一致)
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(gridSpan),
-                            state = fnsGridState,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .horizontalCutoutPadding(),
-                            contentPadding = PaddingValues(
-                                start = 14.dp,
-                                end = 14.dp,
-                                top = topContentPadding + tabRowHeightDp,
-                                bottom = topContentPadding + 16.dp,
-                            ),
-                        ) {
+                        } else {
                             // 聚合支付：内建功能，独立于扫描出的分组之外（用户 2026-10-24：
                             // 「单独拎出来不要和快捷方式摆在一起，放在收藏和字母排序中间」）。
                             // 收藏行为与其他功能一致：管理模式下点击勾选/取消，浏览模式点击执行。
-                            // 它占网格第 0 位，字母条定位和高亮都要把它算进去。
+                            // 字母条定位和高亮需计入前面的收藏区、TabRow 和这个格位。
                             item(key = "aggregate_payment", span = { GridItemSpan(1) }) {
                                 val aggregateContext = LocalContext.current
                                 val aggregate = remember(aggregateContext) {
                                     AggregatePayment.entryIn(aggregateContext)
                                 }
-                                ShortcutCell(
-                                    item = aggregate,
-                                    iconDp = iconDp,
-                                    textSp = textSp,
-                                    onTap = {
-                                        if (model.manageMode) {
-                                            model.toggleFunctionPin(aggregate)
-                                        } else {
-                                            onLaunchShortcut?.invoke(aggregate)
-                                        }
-                                    },
-                                    showAppBadge = false,
-                                    showBadge = model.manageMode,
-                                    isPinned = model.isFunctionPinned(aggregate),
-                                )
+                                SlidingCatalogItem(catalogOffset) {
+                                    ShortcutCell(
+                                        item = aggregate,
+                                        iconDp = iconDp,
+                                        textSp = textSp,
+                                        onTap = {
+                                            if (model.manageMode) {
+                                                model.toggleFunctionPin(aggregate)
+                                            } else {
+                                                onLaunchShortcut?.invoke(aggregate)
+                                            }
+                                        },
+                                        showAppBadge = false,
+                                        showBadge = model.manageMode,
+                                        isPinned = model.isFunctionPinned(aggregate),
+                                    )
+                                }
                             }
                             // 功能页加载中：进度条 + 第 x 个 / 共 y 个。加载完才把空态显示出来，
                             // 否则会先闪一下「还没有读取到功能」再被列表顶掉。
                             if (model.functionLoading) {
                                 item(key = "functions_loading", span = { GridItemSpan(gridSpan) }) {
-                                    FunctionLoadingRow(
-                                        loaded = model.functionLoaded,
-                                        total = model.functionTotal,
-                                    )
+                                    SlidingCatalogItem(catalogOffset) {
+                                        FunctionLoadingRow(
+                                            loaded = model.functionLoaded,
+                                            total = model.functionTotal,
+                                        )
+                                    }
                                 }
                             }
                             // 功能页原本没有任何空态：读不到快捷方式时整页是白的，连"在加载"都看不出来。
-                            if (model.groupedFunctions.isEmpty() && !model.functionLoading) {
+                            if (functionGroups.isEmpty() && !model.functionLoading) {
                                 item(key = "functions_empty", span = { GridItemSpan(gridSpan) }) {
-                                    EmptyHintRow(stringResource(R.string.functions_catalog_empty))
+                                    SlidingCatalogItem(catalogOffset) {
+                                        EmptyHintRow(stringResource(R.string.functions_catalog_empty))
+                                    }
                                 }
                             }
-                            model.groupedFunctions.forEach { group ->
+                            functionGroups.forEach { group ->
                                 item(key = "group_header_${group.appName}", span = { GridItemSpan(gridSpan) }) {
-                                    LabelRow(group.appName)
+                                    SlidingCatalogItem(catalogOffset) {
+                                        LabelRow(group.appName)
+                                    }
                                 }
                                 items(
                                     items = group.items,
@@ -649,208 +453,283 @@ fun PinManageScreen(
                                             onLaunchShortcut?.invoke(item)
                                         }
                                     }
-                                    ShortcutCell(
-                                        item = item,
-                                        iconDp = iconDp,
-                                        textSp = textSp,
-                                        onTap = onTap,
-                                        showAppBadge = false,
-                                        showBadge = model.manageMode,
-                                        isPinned = model.isFunctionPinned(item),
-                                    )
+                                    SlidingCatalogItem(catalogOffset) {
+                                        ShortcutCell(
+                                            item = item,
+                                            iconDp = iconDp,
+                                            textSp = textSp,
+                                            onTap = onTap,
+                                            showAppBadge = false,
+                                            showBadge = model.manageMode,
+                                            isPinned = model.isFunctionPinned(item),
+                                        )
+                                    }
                                 }
                             }
-                            if (model.groupedFunctions.isNotEmpty()) {
+                            if (functionGroups.isNotEmpty()) {
                                 item(key = "bottom_fns", span = { GridItemSpan(gridSpan) }) { PageBottomSpacer() }
                             }
                         }
                     }
                 }
+            }
 
-                // 2. 顶部共用收藏区域 (应用 + 功能)：独立于 Pager 外部，平移动画时收藏绝不跟着平移！
-                // 以前它还会随上滑淡出，现在只平移、全程不透明（用户 2026-10-17：「把上滑淡出删掉」）。
+            // Panel chrome stays outside the grid backdrop and covers the top edge.
+            if (chrome == Chrome.PANEL) {
                 Box(
                     modifier = Modifier
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .offset { IntOffset(0, pinsY.toInt()) }
-                        .then(pinsScrollModifier)
-                        // 完全折叠后它的下沿正好落在顶栏下沿：顶栏开模糊时是透明的，再画就只是
-                        // "顶栏后面透出来的残影"。所以到那一刻直接不画 —— 硬切（不是渐变）；
-                        // 读快照状态，不会因此每帧重组。
-                        .graphicsLayer {
-                            alpha = if (headerOffsetPx <= -sharedPinsContentHeightPx + 1f) 0f else 1f
-                        },
+                        .onSizeChanged { panelBarHeightPx = it.height }
+                        .zIndex(2f),
                 ) {
-                    MeasuredHeader(
-                        onMeasuredHeight = { h ->
-                            if (h != sharedPinsContentHeightPx) {
-                                sharedPinsContentHeightPx = h
-                                // 收藏区高度会变（展开/收起「全部」、收藏/取消收藏）：把上滑累积的
-                                // 偏移夹回新范围。不夹的话会留下"高度已经缩了、偏移还停在旧高度"的
-                                // 悬空状态 —— 列表被顶到 y=0 而收藏区还在负偏移处，看着像两层叠一起。
-                                headerOffsetPx = headerOffsetPx.coerceIn(-h, 0f)
-                            }
-                        },
-                    ) {
-                        SharedPinsSection(
+                    BlurredBar(backdrop = backdrop) {
+                        PanelBar(
+                            title = title,
+                            manageLabel = manageLabel,
+                            onToggleManage = onToggleManage,
                             model = model,
-                            cells = visibleCells,
-                            drag = drag,
-                            gridSpan = gridSpan,
-                            headText = headText,
-                            emptyText = emptyText,
-                            iconDp = iconDp,
-                            textSp = textSp,
-                            onLaunch = onLaunch,
-                            onLaunchShortcut = onLaunchShortcut,
+                            scrollBehavior = scrollBehavior,
+                            isContentScrolled = isContentScrolled,
                         )
                     }
                 }
             }
 
-            // LAYER 2: 居中胶囊样式的 TabRow (CONSUMER 1)
-            // 独立于 pageBackdrop 外部作为同级 Sibling，严防死锁！仅在胶囊本身范围应用局部 textureBlur 磨砂模糊！
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(tabRowHeightDp)
-                    .offset { IntOffset(0, tabRowY.toInt()) }
-                    .then(pinsScrollModifier)
-                    .zIndex(1.5f),
-                contentAlignment = Alignment.Center,
-            ) {
-                CapsuleTabRow(
-                    selectedTabIndex = model.selectedTab,
-                    onTabSelected = switchTab,
-                    backdrop = backdrop,
-                )
-            }
+            // 5. 右侧快速字母条浮层：在应用页显示应用字母，在功能页显示功能分组首字母，两端完全一致
+            if (pageVisible) {
+                if (model.selectedTab == 0) {
+                    val visibleLetter by remember(unpinnedSection) {
+                        computedStateOf {
+                            PinManageGridSections.appSection(unpinnedSection, appsGridState.firstVisibleItemIndex)
+                        }
+                    }
+                    GenericLetterBarOverlay(
+                        letters = model.letters,
+                        currentLetter = visibleLetter,
+                        onLetterSelected = { letter ->
+                            val section = if (letter == RECOMMEND_GLYPH) Sections.RECOMMEND_SECTION else letter
+                            val index = PinManageGridSections.appIndex(unpinnedSection, section)
+                            if (index >= 0) scrollToSection(appsGridState, index)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(top = topContentPadding + 10.dp)
+                            .zIndex(3f),
+                    )
+                } else if (model.groupedFunctions.isNotEmpty()) {
+                    val functionLoading = model.functionLoading
+                    val fnsVisibleLetter by remember(functionGroups, functionLoading) {
+                        computedStateOf {
+                            PinManageGridSections.functionSection(
+                                functionGroups, functionLoading, fnsGridState.firstVisibleItemIndex,
+                            )
+                        }
+                    }
+                    GenericLetterBarOverlay(
+                        letters = model.functionLetters,
+                        currentLetter = fnsVisibleLetter,
+                        onLetterSelected = { letter ->
+                            val index = PinManageGridSections.functionIndex(functionGroups, functionLoading, letter)
+                            if (index >= 0) scrollToSection(fnsGridState, index)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(top = topContentPadding + 10.dp)
+                            .zIndex(3f),
+                    )
+                }
             }
         }
 
-        // LAYER 3: Panel 顶栏 (CONSUMER 2，仅在 Chrome.PANEL 时绘制，独立于 pageBackdrop 外部)
+        // Search owns its own Glass surface and progressive top band.  Keeping it as a
+        // sibling of the recorded page prevents the search bar from sampling itself.
+        // Activity hosts this overlay above its entire Scaffold instead.
         if (chrome == Chrome.PANEL) {
-            BlurredBar(
-                backdrop = backdrop,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .zIndex(2f),
-            ) {
-                PanelBar(
-                    title = title,
-                    manageLabel = manageLabel,
-                    manageMode = model.manageMode,
-                    onToggleManage = onToggleManage,
-                    model = model,
-                )
-            }
-        }
-
-        // 5. 右侧快速字母条浮层：在应用页显示应用字母，在功能页显示功能分组首字母，两端完全一致
-        if (!model.isSearching) {
-            if (pagerState.currentPage == 0) {
-                val unpinnedSection = remember(visibleCells) {
-                    visibleCells.dropWhile { it !is Cell.Label }
-                }
-                val visibleLetter by remember(unpinnedSection) {
-                    derivedStateOf {
-                        val first = appsGridState.firstVisibleItemIndex
-                        if (headerOffsetPx > -sharedPinsContentHeightPx + 1f) return@derivedStateOf PINNED_GLYPH
-                        var cur: String? = null
-                        for (i in first downTo 0) {
-                            val c = unpinnedSection.getOrNull(i)
-                            if (c is Cell.Label) { cur = c.text; break }
-                        }
-                        cur ?: PINNED_GLYPH
-                    }
-                }
-                GenericLetterBarOverlay(
-                    letters = model.letters,
-                    currentLetter = visibleLetter,
-                    onLetterSelected = { letter ->
-                        val showPins = letter == PINNED_GLYPH
-                        val index = if (showPins) 0 else unpinnedSection.indexOfFirst {
-                            it is Cell.Label && barGlyph(it.text) == letter
-                        }
-                        if (index >= 0) scrollToSection(appsGridState, index, showPins)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(top = topContentPadding + 10.dp)
-                        .zIndex(3f),
-                )
-            } else if (model.groupedFunctions.isNotEmpty()) {
-                val fnsVisibleLetter by remember(model.groupedFunctions, model.functionLoading) {
-                    derivedStateOf {
-                        if (headerOffsetPx > -sharedPinsContentHeightPx + 1f) return@derivedStateOf PINNED_GLYPH
-                        val first = fnsGridState.firstVisibleItemIndex
-                        var curIndex = 1 + if (model.functionLoading) 1 else 0
-                        var matched = PINNED_GLYPH
-                        for (group in model.groupedFunctions) {
-                            val groupCount = 1 + group.items.size
-                            if (first in curIndex until (curIndex + groupCount)) {
-                                val ch = group.sortKey.firstOrNull()?.uppercaseChar() ?: '#'
-                                matched = if (ch in 'A'..'Z') ch.toString() else "#"
-                                break
-                            }
-                            curIndex += groupCount
-                        }
-                        matched
-                    }
-                }
-                GenericLetterBarOverlay(
-                    letters = model.functionLetters,
-                    currentLetter = fnsVisibleLetter,
-                    onLetterSelected = { letter ->
-                        val showPins = letter == PINNED_GLYPH
-                        val index = if (showPins) 0 else functionSectionIndex(model, letter)
-                        if (index >= 0) scrollToSection(fnsGridState, index, showPins)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(top = topContentPadding + 10.dp)
-                        .zIndex(3f),
-                )
-            }
+            PinManageSearchOverlay(
+                model = model,
+                iconDp = iconDp,
+                textSp = textSp,
+                onLaunch = onLaunch,
+                onLaunchShortcut = onLaunchShortcut,
+            )
         }
     }
 }
 
-/**
- * 测量 Header 高度容器：
- * 采用 Layout 内部宽松高度约束（minHeight=0, maxHeight=Infinity）自然测量子组件完整高度，
- * 并立即通过 onMeasuredHeight 回调同步高度。
- */
+/** Move the catalog as a page while leaving its normal scrolling header stationary. */
 @Composable
-private fun MeasuredHeader(
-    onMeasuredHeight: (Float) -> Unit,
+private fun SlidingCatalogItem(
+    offset: () -> Float,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    androidx.compose.ui.layout.Layout(
-        content = content,
-        modifier = modifier.fillMaxWidth(),
-    ) { measurables, constraints ->
-        val looseConstraints = constraints.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
-        val placeable = measurables.firstOrNull()?.measure(looseConstraints)
-        val measuredHeight = placeable?.height ?: 0
-        if (measuredHeight > 0) {
-            onMeasuredHeight(measuredHeight.toFloat())
+    Box(
+        modifier = modifier.graphicsLayer { translationX = offset() },
+    ) {
+        content()
+    }
+}
+
+@Composable
+internal fun PinManageSearchOverlay(
+    model: PinManageModel,
+    iconDp: Int,
+    textSp: Int,
+    onLaunch: (BubbleApp) -> Unit,
+    onLaunchShortcut: ((ShortcutItem) -> Unit)?,
+) {
+    // The normal page remains alive during the transition; each scene needs its own
+    // scroll states so filtering results never moves the list underneath the overlay.
+    val appsGridState = rememberLazyGridState()
+    val fnsGridState = rememberLazyGridState()
+    val searchGridState = if (model.selectedTab == 0) appsGridState else fnsGridState
+    val drag = remember(model) { PinDragState(model) }
+    val gridSpan = if (LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE) 6 else 4
+    val headText = stringResource(
+        if (model.selectedTab == 1) R.string.pinned_functions_title else R.string.slide_launch_app_has_selected,
+    )
+    val emptyText = stringResource(
+        if (model.selectedTab == 1) R.string.pinned_functions_empty else R.string.settings_tips_click_to_add_app,
+    )
+    val topInset = with(LocalDensity.current) {
+        WindowInsets.statusBars.getTop(this).toDp()
+    }
+
+    LaunchedEffect(model.isSearching, model.searchQuery, model.selectedTab) {
+        if (model.isSearching) searchGridState.scrollToItem(0)
+    }
+
+    GlassSearchOverlay(
+        expanded = model.isSearching,
+        onDismissRequest = model::cancelSearch,
+        label = stringResource(R.string.search_hint),
+        scrollOffset = { searchGridState.firstVisibleItemScrollOffset.toFloat() },
+        scrollMaterialThreshold = GlassSearchOverlayDefaults.VerticalPadding + 6.dp,
+        searchTopPadding = LocalTopBarExtraTopInset.current,
+        blurEnabled = LocalBlurEnabled.current,
+        horizontalInsetsModifier = Modifier.horizontalCutoutPadding(),
+    ) { query ->
+        // GlassSearchOverlay keeps query/focus state internally.  Mirror the query into the
+        // existing model in an effect so the model remains the single filter owner without
+        // writing snapshot state during composition.
+        LaunchedEffect(query) {
+            if (model.searchQuery != query) model.searchQuery = query
         }
-        // Keep the viewport-sized wrapper within its parent's constraints. Reporting the
-        // full height here makes Compose center the oversized header in the smaller slot,
-        // while TabRow still uses its unshifted height: many pins then overlap the tabs.
-        // The child was measured unbounded and is explicitly top-aligned inside this slot.
-        layout(constraints.maxWidth, constraints.constrainHeight(measuredHeight)) {
-            placeable?.placeRelative(0, 0)
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(gridSpan),
+            state = searchGridState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .horizontalCutoutPadding(),
+            contentPadding = PaddingValues(
+                start = 14.dp,
+                end = 14.dp,
+                top = topInset + GlassSearchOverlayDefaults.BarHeight +
+                    GlassSearchOverlayDefaults.VerticalPadding * 2 +
+                    LocalTopBarExtraTopInset.current() + 16.dp,
+                bottom = 16.dp,
+            ),
+            overscrollEffect = null,
+        ) {
+            if (model.selectedTab == 0) {
+                itemsIndexed(
+                    items = model.displayedCells,
+                    key = { _, cell -> cellKey(cell) },
+                    contentType = { _, cell ->
+                        when (cell) {
+                            is Cell.PinHead -> 0
+                            is Cell.EmptyHint -> 1
+                            is Cell.Label -> 2
+                            is Cell.Pin -> 3
+                            is Cell.App -> 4
+                            is Cell.Expand -> 5
+                        }
+                    },
+                    span = { _, cell ->
+                        if (cell is Cell.Pin || cell is Cell.App) GridItemSpan(1) else GridItemSpan(gridSpan)
+                    },
+                ) { _, cell ->
+                    val cellModifier = if (model.manageMode) Modifier.animateItem() else Modifier
+                    when (cell) {
+                        is Cell.PinHead -> HeadRow(headText)
+                        is Cell.EmptyHint -> EmptyHintRow(emptyText)
+                        is Cell.Label -> LabelRow(cell.text)
+                        is Cell.Expand -> SectionExpandRow(
+                            onToggle = {
+                                if (cell.section == Sections.PIN_SECTION) {
+                                    model.togglePinsExpanded()
+                                } else {
+                                    model.toggleRecommendExpanded()
+                                }
+                            },
+                        )
+                        is Cell.Pin -> PinCell(
+                            app = cell.app,
+                            model = model,
+                            drag = drag,
+                            manageMode = model.manageMode,
+                            iconDp = iconDp,
+                            textSp = textSp,
+                            onTap = { if (model.manageMode) model.togglePin(cell.app) else onLaunch(cell.app) },
+                            modifier = cellModifier,
+                        )
+                        is Cell.App -> AppCell(
+                            app = cell.app,
+                            manageMode = model.manageMode,
+                            pinned = model.isPinned(cell.app),
+                            iconDp = iconDp,
+                            textSp = textSp,
+                            cloneBadge = model.cloneBadge,
+                            onTap = { if (model.manageMode) model.togglePin(cell.app) else onLaunch(cell.app) },
+                            modifier = cellModifier,
+                        )
+                    }
+                }
+            } else {
+                if (model.groupedFunctions.isEmpty()) {
+                    item(key = "shortcut_search_empty", span = { GridItemSpan(gridSpan) }) {
+                        LabelRow(stringResource(R.string.search_no_result))
+                    }
+                } else {
+                    model.groupedFunctions.forEach { group ->
+                        item(key = "search_fn_group_${group.appName}", span = { GridItemSpan(gridSpan) }) {
+                            LabelRow(group.appName)
+                        }
+                        items(
+                            items = group.items,
+                            key = { "search_fn_${group.appName}_${it.pinKey}" },
+                            span = { GridItemSpan(1) },
+                        ) { item ->
+                            ShortcutCell(
+                                item = item,
+                                iconDp = iconDp,
+                                textSp = textSp,
+                                onTap = {
+                                    if (model.manageMode) {
+                                        model.toggleFunctionPin(item)
+                                    } else {
+                                        onLaunchShortcut?.invoke(item)
+                                    }
+                                },
+                                showAppBadge = false,
+                                showBadge = model.manageMode,
+                                isPinned = model.isFunctionPinned(item),
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "bottom_search", span = { GridItemSpan(gridSpan) }) { PageBottomSpacer() }
         }
     }
 }
 
 /**
- * 顶部全局共用的收藏区域渲染 (应用 + 功能)
- * 采用 Row + Column 分行布局，完全独立于 HorizontalPager，滑动 Tab 时保持原地不动。
+ * 混排应用与功能的收藏区，作为各页网格中的普通全宽条目随列表滚动。
  */
 @Composable
 private fun SharedPinsSection(
@@ -926,8 +805,7 @@ private fun SharedPinsSection(
                     onDragEnd = { drag.onDragEnd() },
                     onDragCancel = { drag.onDragEnd() },
                 )
-            }
-            .padding(horizontal = 14.dp),
+            },
     ) {
         HeadRow(headText)
 
@@ -938,7 +816,7 @@ private fun SharedPinsSection(
             rows.forEach { row ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     for (i in 0 until gridSpan) {
                         val entry = row.getOrNull(i)
@@ -1044,7 +922,7 @@ private fun SharedPinsSection(
  * 零尺寸的绝对定位图层：把 [content] 画在父节点坐标系里的 `offset()` 处，自己不占布局。
  *
  * 用途是让"拖拽中的那一格"出现在收藏区最上层（见 [SharedPinsSection]）；零尺寸是为了不给收藏区
- * 加高度 —— `MeasuredHeader` 量到的高度直接决定上滑折叠的偏移，多出一格高度会让收起位置跳一下。
+ * 加高度，避免拖拽图标撑大正常列表条目。
  * [offset] 传 lambda：跟手位移每帧都变，在测量里读它就只重放这一个节点，不必重组整个收藏区。
  */
 @Composable
@@ -1073,75 +951,64 @@ private const val FUNCTION_DRAG_PREFIX = "fn:"
 private fun functionDragKey(item: ShortcutItem): String = "$FUNCTION_DRAG_PREFIX${item.pinKey}"
 
 /**
- * The overlay panel's 56dp look-alike bar: title left, search + listview icon buttons right.
+ * Compact panel chrome. The title and action pills share the same 44dp alignment box.
  */
 @Composable
 private fun PanelBar(
     title: String,
     manageLabel: String,
-    manageMode: Boolean,
     onToggleManage: () -> Unit,
     model: PinManageModel,
+    scrollBehavior: top.yukonga.miuix.kmp.basic.ScrollBehavior?,
+    isContentScrolled: Boolean,
 ) {
-    if (model.isSearching) {
-        MiuixSearchBar(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            insideMargin = DpSize(12.dp, 0.dp),
-            inputField = {
-                InputField(
-                    query = model.searchQuery,
-                    onQueryChange = { model.searchQuery = it },
-                    onSearch = { },
-                    expanded = true,
-                    onExpandedChange = { expanded ->
-                        if (!expanded) model.cancelSearch()
-                    },
-                    label = stringResource(R.string.search_hint),
+    AdaptiveTopAppBar(
+        title = "",
+        contentModifier = Modifier.glassSearchBarTransition(model.isSearching, LocalBlurEnabled.current) { 1f },
+        expandable = false,
+        scrollBehavior = scrollBehavior,
+        isContentScrolled = isContentScrolled,
+        navigationIcon = {
+            Box(
+                // Glass navigation slots start at 12dp; the original panel title
+                // started at 16dp. Restore only that 4dp, keeping the band in place.
+                modifier = Modifier
+                    .padding(start = 16.dp - GlassTopAppBarDefaults.HorizontalPadding)
+                    .height(GlassTopAppBarDefaults.ButtonSize),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = title,
+                    color = MiuixTheme.colorScheme.onSurface,
+                    style = MiuixTheme.textStyles.title3.copy(
+                        platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    ),
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            },
-            expanded = true,
-            outsideEndAction = {
-                SearchCloseButton(onClick = model::cancelSearch)
-            },
-        )
-    } else {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .padding(start = 16.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                modifier = Modifier.weight(1f),
-                color = MiuixTheme.colorScheme.onSurface,
-                style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.Bold),
-            )
-            IconButton(
+            }
+        },
+        actions = {
+            TopBarIconButton(
                 onClick = model::startSearch,
-            ) {
+                glassIcon = MiuixIcons.Glass.Search,
+                contentDescription = stringResource(R.string.search),
+            )
+            GlassIconButton(onClick = onToggleManage) {
                 Icon(
-                    imageVector = MiuixIcons.Search,
-                    contentDescription = stringResource(R.string.search),
-                    tint = MiuixTheme.colorScheme.onSurface,
-                )
-            }
-            IconButton(
-                onClick = onToggleManage,
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.ListView,
+                    imageVector = MiuixIcons.Glass.MultiSelect,
                     contentDescription = manageLabel,
-                    tint = if (manageMode) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                    tint = if (model.manageMode) {
+                        MiuixTheme.colorScheme.primary
+                    } else {
+                        MiuixTheme.colorScheme.onSurface
+                    },
+                    modifier = Modifier.size(28.dp),
                 )
             }
-            // 加号已经去掉（用户 2026-10-13：面板功能页右上角那个加号不要）。
-            // 面板里直接点「管理」就能点选功能，加号只是多一条会跳走的出口。
-        }
-    }
+        },
+    )
 }
 
 /** 收藏 header */
@@ -1741,27 +1608,11 @@ private fun barGlyph(section: String): String = when (section) {
     else -> section
 }
 
-private fun functionSectionIndex(
-    model: PinManageModel,
-    letter: String,
-): Int {
-    // 网格第 0 位是内建的「聚合支付」格（见 PinManageScreen 功能页），加载中还有一条进度行
-    // —— 字母分组都排在这两者后面，跳转下标必须把它们算进去，否则永远差一两个格子。
-    var targetIndex = 1 + if (model.functionLoading) 1 else 0
-    for (group in model.groupedFunctions) {
-        val ch = group.sortKey.firstOrNull()?.uppercaseChar() ?: '#'
-        val groupLetter = if (ch in 'A'..'Z') ch.toString() else "#"
-        if (groupLetter == letter) {
-            return targetIndex
-        }
-        targetIndex += (1 + group.items.size)
-    }
-    return -1
-}
-
 /**
- * 需求 1 & 10：自定义样式的胶囊 TabRow，缩短居中，圆角改为胶囊，
- * 并支持局部 textureBlur（仅限 TabRow 胶囊那一小块）与微透磨砂玻璃效果。
+ * 随列表滚动的居中胶囊 TabRow，左右各留出空白。
+ *
+ * blur 可用时直接用 miuix 的 [GlassSegmentedTabRow]（自带材质、指示器、拖动）；
+ * 面板 / 关闭模糊时退回同尺寸的纯色胶囊，交互与布局完全一致。
  */
 @Composable
 fun CapsuleTabRow(
@@ -1774,31 +1625,31 @@ fun CapsuleTabRow(
         stringResource(R.string.slide_launcher_tab_all_app),
         stringResource(R.string.slide_launcher_tab_all_shortcut),
     )
+    if (backdrop != null) {
+        Box(
+            modifier = modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            GlassSegmentedTabRow(
+                tabs = tabs,
+                selectedIndex = selectedTabIndex,
+                onSelect = onTabSelected,
+                backdrop = backdrop,
+                modifier = Modifier.fillMaxWidth(0.6f),
+                height = 40.dp,
+            )
+        }
+        return
+    }
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
-                .then(
-                    if (backdrop != null) {
-                        Modifier.textureBlur(
-                            backdrop = backdrop,
-                            shape = CircleShape,
-                            blurRadius = 20f,
-                        )
-                    } else {
-                        Modifier
-                    }
-                )
+                .fillMaxWidth(0.6f)
                 .clip(CircleShape)
-                .background(
-                    if (backdrop != null) {
-                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                    } else {
-                        MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)
-                    }
-                )
+                .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f))
                 .border(
                     width = 0.5.dp,
                     color = MiuixTheme.colorScheme.outline.copy(alpha = 0.2f),
@@ -1812,7 +1663,7 @@ fun CapsuleTabRow(
                 Box(
                     modifier = Modifier
                         .height(34.dp)
-                        .defaultMinSize(minWidth = 84.dp)
+                        .weight(1f)
                         .clip(CircleShape)
                         .background(if (selected) MiuixTheme.colorScheme.primary else Color.Transparent)
                         .clickable(
@@ -1820,7 +1671,7 @@ fun CapsuleTabRow(
                             indication = null,
                             onClick = { onTabSelected(index) },
                         )
-                        .padding(horizontal = 18.dp),
+                        .padding(horizontal = 6.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -1828,6 +1679,8 @@ fun CapsuleTabRow(
                         color = if (selected) MiuixTheme.colorScheme.onPrimary else MiuixTheme.colorScheme.onSurface,
                         fontSize = 13.sp,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -1901,7 +1754,8 @@ private fun ShortcutIcon(
     showAppBadge: Boolean = false,
 ) {
     val context = LocalContext.current
-    var fallbackBmp by remember(item.packageName, item.id) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    val iconRevision = com.repl.bubbledrawer.data.AppIconCache.revision
+    var fallbackBmp by remember(item.packageName, item.id, iconRevision) { mutableStateOf<android.graphics.Bitmap?>(null) }
 
     val rawBmp = item.iconBitmap
     val rawDrawable = item.iconDrawable
@@ -1910,7 +1764,7 @@ private fun ShortcutIcon(
     // 必须离开主线程：面板跑在 SystemUI 里，这里一次 getApplicationIcon 就是一次跨进程调用，
     // 每个缺图标的格子都来一发会把系统界面卡住（图标本身另有按包名缓存，见 applicationIcon）。
     if (rawBmp == null && rawDrawable == null && fallbackBmp == null && item.packageName.isNotEmpty()) {
-        LaunchedEffect(item.packageName) {
+        LaunchedEffect(item.packageName, iconRevision) {
             val loaded = withContext(Dispatchers.IO) {
                 ShortcutRepository.applicationIcon(context, item.packageName)
             }
@@ -1995,11 +1849,11 @@ private fun ShortcutIcon(
         // 需求 6：添加的功能在左下角显示所属应用图标（参考 Flyme 原生样式）
         if (showAppBadge) {
             val badgeSize = (size.value * 0.42f).dp
-            var appBmp by remember(item.packageName) {
+            var appBmp by remember(item.packageName, iconRevision, item.appIconBitmap) {
                 mutableStateOf(item.appIconBitmap)
             }
             if (appBmp == null && item.packageName.isNotEmpty()) {
-                LaunchedEffect(item.packageName) {
+                LaunchedEffect(item.packageName, iconRevision) {
                     val loaded = withContext(Dispatchers.IO) {
                         ShortcutRepository.applicationIcon(context, item.packageName, 96)
                     }

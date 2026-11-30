@@ -25,11 +25,16 @@ import com.repl.bubbledrawer.pinyin.BubbleApp
 import com.repl.bubbledrawer.xposed.RemotePrefs
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -54,7 +59,7 @@ object MultiUserHelper {
 
     /** Instantiates a [UserHandle] for a given [userId]. */
     fun getUserHandle(userId: Int): UserHandle? {
-        if (userId == 0) return Process.myUserHandle()
+        if (userId == getUserId(Process.myUserHandle())) return Process.myUserHandle()
 
         // 1. UserHandle.of(userId) — standard static factory method since Android 7.0 (API 24)
         runCatching {
@@ -248,7 +253,7 @@ object MultiUserHelper {
                     if (ptypes.size == 3 && ptypes[0] == String::class.java && ptypes[2] == Int::class.javaPrimitiveType) {
                         val flagArg: Any = if (ptypes[1] == Long::class.javaPrimitiveType) 0L else 0
                         val pi = m.invoke(ipm, packageName, flagArg, userId)
-                        if (pi != null) return@runCatching true
+                        if (pi is PackageInfo) return@runCatching pi.applicationInfo?.isAvailable() == true
                     }
                 }
             }
@@ -265,7 +270,7 @@ object MultiUserHelper {
                     if (ptypes.size == 3 && ptypes[0] == String::class.java && ptypes[2] == Int::class.javaPrimitiveType) {
                         val flagArg: Any = if (ptypes[1] == Long::class.javaPrimitiveType) 0L else 0
                         val pi = m.invoke(pm, packageName, flagArg, userId)
-                        if (pi != null) return@runCatching true
+                        if (pi is PackageInfo) return@runCatching pi.applicationInfo?.isAvailable() == true
                     }
                 }
             }
@@ -288,6 +293,10 @@ object MultiUserHelper {
     }
 }
 
+private fun ApplicationInfo.isAvailable(): Boolean =
+    enabled && flags and ApplicationInfo.FLAG_INSTALLED != 0 &&
+        flags and ApplicationInfo.FLAG_SUSPENDED == 0
+
 /**
  * Enumerates launchable apps across all user profiles (including HyperOS XSpace 999)
  * and caches icons with official badges.
@@ -298,7 +307,7 @@ object MultiUserHelper {
  * at BOOT — i.e. while the user is still locked. In that state the platform's package
  * queries answer with a tiny, direct-boot-shaped subset (measured on device 2026-10-09:
  * `AppRepository.loadAll` → 2 apps, 设置 + 联系人, versus 216 once unlocked; `uid=10231`
- * `com.android.systemui`, probe in `AppEnumProbe`). Because [cache] is per SystemUI
+ * `com.android.systemui`, probe in `AppEnumProbe`). Because [catalog] is per SystemUI
  * process and every reader takes it as-is (`cachedAll()`), that boot-time subset used to
  * survive the whole boot: after two reboots the panel showed those two apps only, while
  * the module's own Activity (whose process starts after unlock) showed all of them.
@@ -316,23 +325,30 @@ class AppRepository(
     private val cloneBadge: () -> Boolean = { RemotePrefs.DEFAULT_CLONE_BADGE },
 ) {
 
-    @Volatile
-    private var cache: ImmutableList<BubbleApp> = kotlinx.collections.immutable.persistentListOf()
-
-    /** True when [cache] came from a query made while the user was still locked. */
-    @Volatile
-    private var cacheEnumeratedWhileLocked: Boolean = false
+    private val catalog = AppCatalogCache()
+    private val loadMutex = Mutex()
 
     /** Synchronous view of the last [loadAll] (bubble bar reads this on expand). */
-    fun cachedAll(): ImmutableList<BubbleApp> = cache
+    fun cachedAll(): ImmutableList<BubbleApp> = catalog.snapshot.apps
+
+    /** 包括没有桌面入口、但能提供快捷方式的应用；手势中只读快照，不做 Binder 查询。 */
+    fun isPackageAvailable(packageName: String): Boolean =
+        packageName in catalog.snapshot.availablePackages
+
+    fun invalidate(packages: Set<String> = emptySet(), userId: Int? = null) {
+        catalog.invalidate(packages, userId)
+        invalidateIcons(packages)
+        com.repl.bubbledrawer.shortcut.ShortcutRepository.invalidateIconCaches()
+        AppIconCache.invalidate(packages)
+    }
 
     /**
-     * True when the cache must not be trusted for display: it is empty, or it was filled
+     * True when empty, when package/profile changes invalidated the cache, or it was filled
      * while the user was locked and the device is unlocked now (the boot case above).
      * Callers reload instead of showing a two-app "all apps" list.
      */
     fun cacheNeedsRefresh(): Boolean =
-        cache.isEmpty() || (cacheEnumeratedWhileLocked && userUnlocked(context))
+        catalog.needsRefresh(userUnlocked(context))
 
     /**
      * The list every UI reads: the cache when it can be trusted, a fresh [loadAll] otherwise.
@@ -340,49 +356,57 @@ class AppRepository(
      * only noticed an EMPTY cache and therefore kept serving the boot's two-app answer.
      */
     suspend fun all(): ImmutableList<BubbleApp> =
-        if (cacheNeedsRefresh()) loadAll() else cache
-
-    /** Synchronous lookup for a single app; resolves from LauncherApps/PackageManager if cache is cold. */
-    fun findApp(packageName: String, userId: Int = 0): BubbleApp? {
-        cache.firstOrNull { it.packageName == packageName && it.userId == userId }?.let { return it }
-        return runCatching {
-            val userHandle = MultiUserHelper.getUserHandle(userId)
-            val launcherApps = context.getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps
-            val label = if (userHandle != null && launcherApps != null) {
-                runCatching {
-                    launcherApps.getActivityList(packageName, userHandle).firstOrNull()?.label?.toString()
-                }.getOrNull()
-            } else null
-
-            val finalLabel = label ?: runCatching {
-                val pm = context.packageManager
-                val ai = pm.getApplicationInfo(packageName, 0)
-                pm.getApplicationLabel(ai).toString()
-            }.getOrNull() ?: packageName
-
-            BubbleApp(
-                packageName = packageName,
-                label = finalLabel,
-                userId = userId,
-                usageCount = LaunchCountStore.get(context, packageName, userId),
-            )
-        }.getOrNull()
-    }
+        if (cacheNeedsRefresh()) loadAll() else cachedAll()
 
     suspend fun loadAll(): ImmutableList<BubbleApp> = withContext(Dispatchers.IO) {
+        loadMutex.withLock {
+            var sorted: ImmutableList<BubbleApp>
+            do {
+                val generation = catalog.snapshot.generation
+                // 必须在查询前取解锁状态，否则查询中途解锁会把直启子集标为完整清单。
+                val locked = !userUnlocked(context)
+                sorted = queryApps()
+                val packages = runCatching {
+                    context.packageManager.getInstalledApplications(0)
+                        .filter { it.isAvailable() }.mapTo(HashSet()) { it.packageName }
+                }.getOrElse {
+                    sorted.filter { it.userId == 0 }.mapTo(HashSet()) { it.packageName }
+                }
+                val published = catalog.publish(generation, sorted, packages, locked)
+            } while (!published)
+
+            // Pre-warm top 50 icons in background to eliminate scroll hitching.
+            CoroutineScope(Dispatchers.IO).launch {
+                val badge = cloneBadge()
+                val previewPx = (45 * context.resources.displayMetrics.density).toInt().coerceAtLeast(64)
+                for (app in sorted.take(50)) {
+                    AppIconCache.loadOrGet(context, app, previewPx, badge)
+                }
+            }
+            sorted
+        }
+    }
+
+    private fun queryApps(): ImmutableList<BubbleApp> {
         val allApps = mutableListOf<BubbleApp>()
         val own = context.packageName
         val seenKeys = mutableSetOf<String>()
         val pm = context.packageManager
 
         // 1. Discover all active user IDs on device (0, 999, etc.)
-        val userIds = MultiUserHelper.getAllUserIds(context)
+        val userIds = MultiUserHelper.getAllUserIds(context).filterNot { userId ->
+            val handle = MultiUserHelper.getUserHandle(userId)
+            runCatching {
+                handle != null && context.getSystemService(UserManager::class.java)?.isQuietModeEnabled(handle) == true
+            }.getOrDefault(false)
+        }
         Log.i(TAG, "Starting loadAll. Discovered userIds: $userIds")
 
         for (userId in userIds) {
             val activities = MultiUserHelper.queryLauncherActivitiesForUser(context, userId)
             for (ri in activities) {
                 val actInfo = ri.activityInfo ?: continue
+                if (!actInfo.enabled || actInfo.applicationInfo?.isAvailable() == false) continue
                 val pkg = actInfo.packageName ?: continue
                 if (pkg == own) continue
                 val key = "$pkg#$userId"
@@ -434,6 +458,7 @@ class AppRepository(
             val list = runCatching { pm.queryIntentActivities(main, 0) }.getOrNull().orEmpty()
             for (ri in list) {
                 val pkg = ri.activityInfo?.packageName ?: continue
+                if (ri.activityInfo?.enabled == false || ri.activityInfo?.applicationInfo?.isAvailable() == false) continue
                 if (pkg == own) continue
                 val key = "$pkg#0"
                 if (!seenKeys.add(key)) continue
@@ -450,29 +475,15 @@ class AppRepository(
         }
 
         val sorted = allApps.sortedWith(AppSortKey.DEFAULT).toImmutableList()
-        cache = sorted
-        // Remember HOW this list was obtained: a query made while the user is still locked
-        // answers with a tiny subset (see the class doc), and that answer must not outlive
-        // the unlock. [cacheNeedsRefresh] is what every reader checks.
-        cacheEnumeratedWhileLocked = !userUnlocked(context)
         val dualCount = sorted.count { it.userId == 999 }
         Log.i(
             TAG,
             "loadAll finished. Total apps=${sorted.size}, User 999 dual apps=$dualCount " +
                 "(${sorted.filter { it.userId == 999 }.map { it.packageName }}) " +
-                "userUnlocked=${!cacheEnumeratedWhileLocked}",
+                "userUnlocked=${userUnlocked(context)}",
         )
 
-        // Pre-warm top 50 icons in background to eliminate scroll hitching
-        CoroutineScope(Dispatchers.IO).launch {
-            val badge = cloneBadge()
-            val previewPx = (45 * context.resources.displayMetrics.density).toInt().coerceAtLeast(64)
-            for (app in sorted.take(50)) {
-                AppIconCache.loadOrGet(context, app, previewPx, badge)
-            }
-        }
-
-        sorted
+        return sorted
     }
 
     fun icon(
@@ -486,6 +497,15 @@ class AppRepository(
     companion object {
         private const val TAG = "MeiWindow_AppRepo"
         private val iconCache = LruCache<String, Drawable>(128)
+
+        private fun invalidateIcons(packages: Set<String>) {
+            if (packages.isEmpty()) {
+                iconCache.evictAll()
+            } else {
+                iconCache.snapshot().keys.filter { it.substringBefore('#') in packages }
+                    .forEach { iconCache.remove(it) }
+            }
+        }
 
         /**
          * Is the current user's credential-encrypted storage available?
@@ -528,7 +548,13 @@ class AppRepository(
         }
 
         private fun loadIcon(context: Context, app: BubbleApp, cloneBadge: Boolean): Drawable? {
-            val base = mainSpaceIcon(context, app.packageName) ?: return null
+            val base = mainSpaceIcon(context, app.packageName) ?: runCatching {
+                // 主应用卸载但分身仍在时，主空间已经没有图标；不能因此给有效分身留下空白格。
+                val user = MultiUserHelper.getUserHandle(app.userId) ?: return@runCatching null
+                context.getSystemService(LauncherApps::class.java)
+                    ?.getActivityList(app.packageName, user)?.firstOrNull()
+                    ?.getIcon(context.resources.displayMetrics.densityDpi)
+            }.getOrNull() ?: runCatching { context.packageManager.defaultActivityIcon }.getOrNull() ?: return null
             if (app.userId == 0 || !cloneBadge) {
                 // Only the clone path is worth a line (it is the one that used to come from the
                 // clone user's own resources); a plain user-0 icon is loaded once per process.
@@ -657,6 +683,21 @@ object LaunchCountStore {
 /** Global memory cache for ready-to-render Compose ImageBitmaps. */
 object AppIconCache {
     private val memoryCache = LruCache<String, ImageBitmap>(300)
+
+    /** 已经显示的 Compose 图标也要重载，而不只是清掉下一次查询用的 LRU。 */
+    var revision by mutableLongStateOf(0L)
+        private set
+
+    @Synchronized
+    fun invalidate(packages: Set<String>) {
+        if (packages.isEmpty()) {
+            memoryCache.evictAll()
+        } else {
+            memoryCache.snapshot().keys.filter { it.substringBefore('#') in packages }
+                .forEach { memoryCache.remove(it) }
+        }
+        revision++
+    }
 
     /** [cloneBadge] is part of the key: the same app#user renders two different images. */
     private fun key(packageName: String, userId: Int, px: Int, cloneBadge: Boolean) =

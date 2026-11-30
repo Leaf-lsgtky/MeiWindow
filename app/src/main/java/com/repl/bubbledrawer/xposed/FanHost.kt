@@ -33,6 +33,7 @@ import com.repl.bubbledrawer.bubble.PressureCalibrationState
 import com.repl.bubbledrawer.bubble.SlideGestureItemView
 import com.repl.bubbledrawer.bubble.SlideIconView
 import com.repl.bubbledrawer.data.AppRepository
+import com.repl.bubbledrawer.data.AppCatalogObserver
 import com.repl.bubbledrawer.data.LaunchCountStore
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -59,6 +60,7 @@ import com.repl.bubbledrawer.contactbar.quickPayTrigger
 import com.repl.bubbledrawer.shortcut.ShortcutItem
 import com.repl.bubbledrawer.shortcut.ShortcutRepository
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 
 /**
  * The fan UI (scrim + touchable canvas windows — the same window pair the old
@@ -490,6 +492,7 @@ class FanHost(
         val entries = com.repl.bubbledrawer.shortcut.FunctionFanItems.resolve(
             keys = keys,
             details = details,
+            isPackageAvailable = repo::isPackageAvailable,
             cached = { key -> ShortcutRepository.peekCached(key) },
         )
         // 有认不出来的（枚举里没有，只能拿宿主应用图标顶）：后台补一次扫描，下一次划出扇形就有
@@ -544,6 +547,7 @@ class FanHost(
         if (dock.isBusy && RemotePrefs.read(prefs).fanAutoRetractSec > 0) retract("AUTO_TIMEOUT")
     }
     private var screenOffReceiver: android.content.BroadcastReceiver? = null
+    private var unlockReceiver: android.content.BroadcastReceiver? = null
     private var pinsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var syncFromAppReceiver: android.content.BroadcastReceiver? = null
     private var quickPayReceiver: android.content.BroadcastReceiver? = null
@@ -551,6 +555,8 @@ class FanHost(
     private val scope = kotlinx.coroutines.CoroutineScope(
         kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob(),
     )
+    private var appCatalogObserver: AppCatalogObserver? = null
+    @Volatile private var destroyed = false
 
     init {
         if (moduleContext == null) logger(Log.ERROR, "FAN_MODULE_CONTEXT_FAILED", null)
@@ -585,19 +591,10 @@ class FanHost(
                 }
             }
         }
-        scope.launch {
-            runCatching { repo.loadAll() }
-            mainHandler.post {
-                if (dock.isBusy) {
-                    val snap = RemotePrefs.read(prefs)
-                    dock.show(
-                        currentCorner(), screenW(), screenH(),
-                        snap.fanIconCount, snap.fanRadiusDp, snap.fanAutoFillRecommend, snap.fanLayers,
-                        snap.recommendEnabled, outerRadiusDpOf(snap),
-                    )
-                }
-            }
+        appCatalogObserver = AppCatalogObserver(host, repo) {
+            reloadApps("PACKAGE_CHANGE", forceShortcuts = true)
         }
+        reloadApps("INIT")
         registerUnlockReceiver()
         // pins edits while the fan is open → live rebind (reference :85-96 watch pattern)
         pinsListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -841,11 +838,17 @@ class FanHost(
      * 每次留一行 `SHORTCUT_SCAN`：功能页空着的时候，诊断页要能区分「SystemUI 没扫到」和
      * 「扫到了但没送到 App」——没有这行标记就只能靠猜。
      */
-    private fun scanShortcuts(reason: String, force: Boolean = false, delayMs: Long = 0L) {
+    private fun scanShortcuts(
+        reason: String,
+        force: Boolean = false,
+        delayMs: Long = 0L,
+        refreshUi: Boolean = false,
+    ) {
         scope.launch {
             if (delayMs > 0L) kotlinx.coroutines.delay(delayMs)
             val started = SystemClock.uptimeMillis()
             val report = runCatching {
+                if (force) ShortcutRepository.invalidateIconCaches()
                 com.repl.bubbledrawer.shortcut.ShortcutRepository.scanAndReportFromSystemUi(host, force)
             }.getOrNull()
             logger(
@@ -854,6 +857,12 @@ class FanHost(
                     "result=${report?.result?.name ?: "FAILED"} ms=${SystemClock.uptimeMillis() - started}",
                 null,
             )
+            if (refreshUi) mainHandler.post {
+                if (destroyed) return@post
+                moreContent?.refreshFunctionPins()
+                moreContent?.refreshShortcuts()
+                rebindFanIfBusy()
+            }
         }
     }
 
@@ -865,8 +874,6 @@ class FanHost(
     }.getOrDefault(false)
 
     // ---------------- app list freshness (the boot/locked-enumeration trap) ----------------
-
-    private var unlockReceiver: android.content.BroadcastReceiver? = null
 
     /**
      * The module is injected into SystemUI at BOOT, i.e. while the user is still locked — and
@@ -902,15 +909,19 @@ class FanHost(
     }
 
     /** Re-enumerate when the cached list cannot be trusted; rebind the open fan/panel. */
-    private fun reloadApps(reason: String) {
-        if (!repo.cacheNeedsRefresh()) {
+    private fun reloadApps(reason: String, forceShortcuts: Boolean = false) {
+        if (destroyed) return
+        if (!repo.cacheNeedsRefresh() && !forceShortcuts) {
             logger(Log.INFO, "APP_LIST_RELOAD_SKIPPED reason=$reason total=${repo.cachedAll().size}", null)
             return
         }
         scope.launch {
-            val total = runCatching { repo.loadAll() }.getOrNull()?.size ?: -1
+            val total = runCatching { repo.all() }
+                .onFailure { logger(Log.WARN, "APP_LIST_RELOAD_FAILED reason=$reason", it) }
+                .getOrNull()?.size ?: -1
             logger(Log.INFO, "APP_LIST_RELOADED reason=$reason total=$total", null)
             mainHandler.post {
+                if (destroyed) return@post
                 val snap = RemotePrefs.read(prefs)
                 if (moreUp) {
                     // The panel is reading the old list: rebuild it in place.
@@ -920,10 +931,11 @@ class FanHost(
                         currentCorner(), screenW(), screenH(),
                         snap.fanIconCount, snap.fanRadiusDp, snap.fanAutoFillRecommend, snap.fanLayers,
                         snap.recommendEnabled, outerRadiusDpOf(snap),
+                        preservePage = true,
                     )
                 }
             }
-            scanShortcuts("APP_LIST_RELOAD")
+            scanShortcuts("APP_LIST_RELOAD", force = forceShortcuts, refreshUi = forceShortcuts)
         }
     }
 
@@ -1091,11 +1103,13 @@ class FanHost(
     private fun rebindFanIfBusy() {
         val snap = RemotePrefs.read(prefs)
         mainHandler.post {
+            if (destroyed) return@post
             if (dock.isBusy) {
                 dock.show(
                     currentCorner(), screenW(), screenH(),
                     snap.fanIconCount, snap.fanRadiusDp, snap.fanAutoFillRecommend, snap.fanLayers,
                     snap.recommendEnabled, outerRadiusDpOf(snap),
+                    preservePage = true,
                 )
             }
         }
@@ -1733,6 +1747,7 @@ class FanHost(
             onFunctionOrderChange = { writeFunctionPins(it) },
             pinnedOrderOf = { readPinnedOrder() },
             onPinnedOrderChange = { writePinnedOrder(it) },
+            isFunctionPackageAvailable = repo::isPackageAvailable,
         )
         // Panel window root FIRST, then the Compose content inside it: the view-tree
         // owners must be tagged on the window root too (see PanelContentFactory.create
@@ -1756,7 +1771,7 @@ class FanHost(
             background = GradientDrawable().apply {
                 // MiuiMultiWindowUtils.FREEFORM_ROUND_CORNER = 25.8dp — match the ROM window
                 cornerRadius = 26f * resources.displayMetrics.density
-                setColor(themed.resources.getColor(R.color.fd_sys_color_surface_bright_default, null))
+                setColor(Color.WHITE)
             }
             clipToOutline = true
             alpha = 0f
@@ -1981,6 +1996,10 @@ class FanHost(
         }
 
     fun destroy() {
+        destroyed = true
+        appCatalogObserver?.close()
+        appCatalogObserver = null
+        scope.cancel()
         screenOffReceiver?.let { runCatching { host.unregisterReceiver(it) } }
         screenOffReceiver = null
         unlockReceiver?.let { runCatching { host.unregisterReceiver(it) } }

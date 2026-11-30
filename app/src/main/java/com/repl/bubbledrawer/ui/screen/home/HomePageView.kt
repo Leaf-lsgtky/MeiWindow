@@ -11,16 +11,15 @@ import com.repl.bubbledrawer.settings.SettingsActions
 import com.repl.bubbledrawer.settings.SwitchRow
 import com.repl.bubbledrawer.ui.component.CardItem
 import com.repl.bubbledrawer.ui.component.StatusCard
+import com.repl.bubbledrawer.ui.component.TopBarIconButton
 import com.repl.bubbledrawer.ui.component.groupedCardItems
 import com.repl.bubbledrawer.ui.util.LeadSpacer
 import com.repl.bubbledrawer.ui.util.PageBottomSpacer
 import com.repl.bubbledrawer.ui.util.PageScaffold
 import com.repl.bubbledrawer.xposed.SettingsUiState
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Refresh
+import top.yukonga.miuix.kmp.icon.glass.Refresh
 
 @Composable
 fun HomePageView(
@@ -34,12 +33,11 @@ fun HomePageView(
         title = stringResource(R.string.tab_home),
         extraBottomPadding = extraBottomPadding,
         actions = {
-            IconButton(onClick = actions::restartSystemUi) {
-                Icon(
-                    imageVector = MiuixIcons.Refresh,
-                    contentDescription = stringResource(R.string.restart_systemui),
-                )
-            }
+            TopBarIconButton(
+                onClick = actions::restartSystemUi,
+                glassIcon = MiuixIcons.Glass.Refresh,
+                contentDescription = stringResource(R.string.restart_systemui),
+            )
         },
     ) {
         item(key = "lead") { LeadSpacer() }

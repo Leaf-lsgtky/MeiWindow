@@ -11,7 +11,7 @@ import com.repl.bubbledrawer.ui.theme.StatusColors
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
+import top.yukonga.miuix.kmp.icon.glass.Info
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -58,7 +58,7 @@ fun RestartRequiredHint(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = MiuixIcons.Info,
+            imageVector = MiuixIcons.Glass.Info,
             contentDescription = null,
             tint = StatusColors.danger(),
             modifier = Modifier.padding(end = 8.dp),

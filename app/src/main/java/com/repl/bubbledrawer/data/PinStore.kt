@@ -100,9 +100,10 @@ object PinCodec {
                 val user = parts.getOrNull(1)?.toIntOrNull() ?: 0
                 if (pkg.isEmpty()) null else PinnedRef(pkg, user)
             }
+            .distinct()
 
     fun encode(list: List<PinnedRef>): String =
-        list.joinToString(";") { "${it.packageName}#${it.userId}" }
+        list.distinct().joinToString(";") { "${it.packageName}#${it.userId}" }
 }
 
 class PinStore(private val backend: PinBackend) {

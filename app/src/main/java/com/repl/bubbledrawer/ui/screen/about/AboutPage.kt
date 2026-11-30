@@ -27,7 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.computedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -54,30 +54,27 @@ import com.repl.bubbledrawer.BuildConfig
 import com.repl.bubbledrawer.R
 import com.repl.bubbledrawer.app.AppSettings
 import com.repl.bubbledrawer.ui.component.effect.BgEffectBackground
-import com.repl.bubbledrawer.ui.component.effect.ColorBlendToken
 import com.repl.bubbledrawer.ui.component.effect.DeviceType
+import com.repl.bubbledrawer.ui.component.BackNavigationIcon
 import com.repl.bubbledrawer.ui.theme.BubbleDrawerTheme
 import com.repl.bubbledrawer.ui.theme.isInDarkTheme
-import com.repl.bubbledrawer.ui.util.BlurredBar
-import com.repl.bubbledrawer.ui.util.PageBackButton
 import com.repl.bubbledrawer.ui.util.PageBottomSpacer
+import com.repl.bubbledrawer.ui.util.PageHost
 import com.repl.bubbledrawer.ui.util.pageScroll
 import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
 import com.repl.bubbledrawer.ui.util.rememberIsWideScreen
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurBlendMode
 import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -92,8 +89,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *  - a parallax hero (logo → app name → version) shrinks and fades in three stages as the hero
  *    spacer scrolls away. Each stage is driven by `graphicsLayer` reading the scroll progress
  *    lazily, so nothing recomposes per frame;
- *  - cards blur the light behind them (`textureBlur` + the OS3 blend tokens) when the 毛玻璃
- *    switch is on, and fall back to plain `surfaceContainer` when it is off;
+ *  - cards use `GlassCard` so the fluid-light effect reads through their translucent fill;
  *  - a transparent top bar that only materialises (surface + title) once the hero is gone.
  *
  * Layout shape is deliberately the same as [com.repl.bubbledrawer.ui.util.PageScaffold]:
@@ -114,7 +110,7 @@ class AboutActivity : ComponentActivity() {
             .getOrDefault(ColorSchemeMode.System)
 
         setContent {
-            BubbleDrawerTheme(themeMode = themeMode) {
+            BubbleDrawerTheme(themeMode = themeMode, blurEnabled = settings.isBlurEnabled) {
                 AboutPage(
                     isBlurEnabled = settings.isBlurEnabled,
                     onBack = { finish() },
@@ -137,7 +133,7 @@ fun AboutPage(
     // The spacer is exactly one hero tall, so this is the fraction of the hero that has been
     // scrolled away — 0 at rest, 1 once the cards reach the bar.
     val scrollProgress by remember {
-        derivedStateOf {
+        computedStateOf {
             if (heroSpacerPx <= 0) {
                 0f
             } else {
@@ -147,51 +143,49 @@ fun AboutPage(
         }
     }
 
-    val barBackdrop = rememberBlurBackdrop()?.takeIf { isBlurEnabled }
-    val barBlurActive = barBackdrop != null && scrollProgress == 1f
-    val barColor = when {
-        barBlurActive -> Color.Transparent
-        scrollProgress == 1f -> MiuixTheme.colorScheme.surface
-        else -> Color.Transparent
-    }
+    val pageBackdrop = rememberBlurBackdrop(enabled = isBlurEnabled)
+    val contentScrolled = lazyListState.canScrollBackward
 
-    Scaffold(
-        topBar = {
-            // Only blur once the hero has scrolled away. With the veil always on, the bar
-            // paints a 30%-surface band over the top of the light effect and the page starts
-            // with a white strip instead of the shader — the reference gates it the same way.
-            BlurredBar(backdrop = barBackdrop, blurEnabled = barBlurActive) {
-                SmallTopAppBar(
+    PageHost(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            // Dialogs render in PageHost's popup slot, outside the recorded page layer.
+            popupHost = {},
+            topBar = {
+                // Always pass the backdrop; only the band alpha is gated on scroll. Gating the
+                // backdrop itself leaves the corner button as a solid white circle until the
+                // hero is gone (migration guide §8).
+                GlassTopAppBar(
                     title = stringResource(R.string.tab_about),
-                    color = barColor,
+                    expandable = false,
+                    isContentScrolled = contentScrolled,
+                    progressiveBlur = pageBackdrop != null,
+                    backdrop = pageBackdrop,
+                    backgroundAlpha = { if (contentScrolled) 1f else 0f },
+                    titleAlpha = { ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f) },
+                    navigationIcon = { BackNavigationIcon(onClick = onBack) },
+                )
+            },
+            contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Horizontal),
+        ) { innerPadding ->
+            // The bar's backdrop has to be recorded on the WHOLE page, not just the list: at the
+            // top of the page the list is transparent (it starts with the hero spacer), so a
+            // list-only backdrop blurs nothing and the bar paints a white veil over the light
+            // effect. The reference does exactly this — layerBackdrop on the content container.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (pageBackdrop != null) Modifier.layerBackdrop(pageBackdrop) else Modifier),
+            ) {
+                AboutContent(
+                    innerPadding = innerPadding,
+                    lazyListState = lazyListState,
                     scrollBehavior = scrollBehavior,
-                    titleColor = MiuixTheme.colorScheme.onSurface.copy(
-                        alpha = ((scrollProgress - 0.35f) / 0.65f).coerceIn(0f, 1f),
-                    ),
-                    navigationIcon = { PageBackButton(onBack = onBack) },
+                    scrollProgress = { scrollProgress },
+                    onHeroSpacerSized = { heroSpacerPx = it },
+                    isBlurEnabled = isBlurEnabled,
                 )
             }
-        },
-        contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal),
-    ) { innerPadding ->
-        // The bar's backdrop has to be recorded on the WHOLE page, not just the list: at the
-        // top of the page the list is transparent (it starts with the hero spacer), so a
-        // list-only backdrop blurs nothing and the bar paints a white veil over the light
-        // effect. The reference does exactly this — layerBackdrop on the content container.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (barBackdrop != null) Modifier.layerBackdrop(barBackdrop) else Modifier),
-        ) {
-            AboutContent(
-                innerPadding = innerPadding,
-                lazyListState = lazyListState,
-                scrollBehavior = scrollBehavior,
-                scrollProgress = { scrollProgress },
-                onHeroSpacerSized = { heroSpacerPx = it },
-                isBlurEnabled = isBlurEnabled,
-            )
         }
     }
 }
@@ -211,9 +205,6 @@ private fun AboutContent(
     val context = LocalContext.current
 
     val isDark = isInDarkTheme()
-    val blendColors = remember(isDark) {
-        if (isDark) ColorBlendToken.Overlay_Thin_Light else ColorBlendToken.Pured_Regular_Light
-    }
     // The hero's own blend stack: this is what turns the logo and the app name into a light
     // sweep instead of flat text — the same three entries KernelSU and HyperMusicCover use.
     val logoBlend = remember(isDark) {
@@ -232,7 +223,11 @@ private fun AboutContent(
         }
     }
 
-    val contentBackdrop = rememberBlurBackdrop()?.takeIf { isBlurEnabled }
+    val effectiveBackdrop = if (isBlurEnabled && top.yukonga.miuix.kmp.material.isRuntimeShaderSupported()) {
+        rememberLayerBackdrop(backgroundColor = MiuixTheme.colorScheme.surface)
+    } else {
+        null
+    }
     val deviceType = if (rememberIsWideScreen()) DeviceType.PAD else DeviceType.PHONE
 
     // One measurement drives both the spacer and the shader's `uBound`: the light band is
@@ -256,7 +251,7 @@ private fun AboutContent(
             deviceType = deviceType,
             dynamicBackground = true,
             modifier = Modifier.matchParentSize(),
-            bgModifier = if (contentBackdrop != null) Modifier.layerBackdrop(contentBackdrop) else Modifier,
+            bgModifier = if (effectiveBackdrop != null) Modifier.layerBackdrop(effectiveBackdrop) else Modifier,
             isFullSize = true,
             alpha = { 1f - scrollProgress() },
         )
@@ -290,9 +285,9 @@ private fun AboutContent(
                     modifier = Modifier
                         .requiredSize(150.dp)
                         .then(
-                            if (contentBackdrop != null) {
+                            if (effectiveBackdrop != null) {
                                 Modifier.textureBlur(
-                                    backdrop = contentBackdrop,
+                                    backdrop = effectiveBackdrop,
                                     shape = RoundedCornerShape(0.dp),
                                     blurRadius = 150f,
                                     colors = BlurColors(blendColors = logoBlend),
@@ -318,9 +313,9 @@ private fun AboutContent(
                         scaleY = 1 - (projectNameProgress * 0.05f)
                     }
                     .then(
-                        if (contentBackdrop != null) {
+                        if (effectiveBackdrop != null) {
                             Modifier.textureBlur(
-                                backdrop = contentBackdrop,
+                                backdrop = effectiveBackdrop,
                                 shape = RoundedCornerShape(0.dp),
                                 blurRadius = 150f,
                                 colors = BlurColors(blendColors = logoBlend),
@@ -380,7 +375,7 @@ private fun AboutContent(
                 SmallTitle(text = stringResource(R.string.about_links))
             }
             item(key = "links_card") {
-                AboutCard(backdrop = contentBackdrop, blendColors = blendColors) {
+                AboutCard {
                     ArrowPreference(
                         title = stringResource(R.string.about_github),
                         summary = BuildConfig.REPOSITORY_URL,
@@ -398,7 +393,7 @@ private fun AboutContent(
                 SmallTitle(text = stringResource(R.string.about_open_source))
             }
             item(key = "open_source_card") {
-                AboutCard(backdrop = contentBackdrop, blendColors = blendColors) {
+                AboutCard {
                     ArrowPreference(
                         title = stringResource(R.string.about_licenses),
                         summary = stringResource(R.string.about_licenses_summary),
@@ -423,38 +418,20 @@ private fun AboutContent(
 }
 
 /**
- * One About card. Kept as a plain `Card` (not `groupedCardItems`) on purpose: this is a
- * static page whose cards carry `textureBlur`, and a blur has to wrap the WHOLE card — a
- * per-row blur would leave seams between the segments (docs/ui-guidelines.md lists exactly
- * this as the "纯静态文本卡" exception).
+ * One About card. `GlassCard` gives the same translucent, theme-aware fill used by
+ * dialogs/sheets, so the fluid-light effect reads through the card instead of being
+ * hidden behind an opaque `surfaceContainer`; it also keeps the whole card a single
+ * lazy item (per-row splitting is only for long dynamic groups).
  */
 @Composable
 private fun AboutCard(
-    backdrop: LayerBackdrop?,
-    blendColors: List<BlendColorEntry>,
     content: @Composable () -> Unit,
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier
+            .fillMaxWidth()
             .padding(horizontal = 12.dp)
-            .padding(bottom = 12.dp)
-            .then(
-                if (backdrop != null) {
-                    Modifier.textureBlur(
-                        backdrop = backdrop,
-                        shape = RoundedCornerShape(16.dp),
-                        blurRadius = 60f,
-                        noiseCoefficient = BlurDefaults.NoiseCoefficient,
-                        colors = BlurColors(blendColors = blendColors),
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-        colors = CardDefaults.defaultColors(
-            if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer,
-            MiuixTheme.colorScheme.onSurfaceContainer,
-        ),
+            .padding(bottom = 12.dp),
     ) {
         content()
     }

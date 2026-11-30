@@ -199,13 +199,16 @@ class BubbleDockController(
          * 又会把它顶到弦长下限上去，于是双层下半径滑条基本没反应。
          */
         outerRadiusDp: Int = 0,
+        /** 数据刷新保留当前页；卸载导致页数减少时回到最后一个有效页。 */
+        preservePage: Boolean = false,
     ) {
-        currentPage = 0
+        val previousPage = if (preservePage) currentPage else 0
         pageIconCount = maxApps
         pageLayers = layers
         pages = buildPages(maxApps, autoFillRecommend, layers, recommendEnabled)
         totalPages = pages.size
-        val items = pages.firstOrNull() ?: listOf(GestureAppLauncher.AdapterItem.More)
+        currentPage = previousPage.coerceIn(0, pages.lastIndex)
+        val items = pages[currentPage]
         val side = if (corner == Corner.BOTTOM_RIGHT || corner == Corner.SIDE_RIGHT) 1 else 0
         launcher.setAdapter(adapterFor(items))
         launcher.setFanLayout(layers, maxApps)
@@ -261,14 +264,13 @@ class BubbleDockController(
         recommendEnabled: Boolean = true,
     ): List<List<GestureAppLauncher.AdapterItem>> {
         val all = repo.cachedAll()
+        val appByRef = all.associateBy { com.repl.bubbledrawer.data.PinnedRef(it.packageName, it.userId) }
         val pinnedApps = ArrayList<com.repl.bubbledrawer.pinyin.BubbleApp>()
         val pinnedKeys = HashSet<String>()
         for (ref in pinStore.pins()) {
-            val app = all.firstOrNull { it.packageName == ref.packageName && it.userId == ref.userId }
-                ?: repo.findApp(ref.packageName, ref.userId)
-            if (app != null) {
+            val app = appByRef[ref]
+            if (app != null && pinnedKeys.add("${app.packageName}#${app.userId}")) {
                 pinnedApps.add(app)
-                pinnedKeys.add("${app.packageName}#${app.userId}")
             }
         }
 

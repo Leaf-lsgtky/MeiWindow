@@ -16,9 +16,10 @@ import androidx.compose.ui.unit.dp
 import com.repl.bubbledrawer.R
 import com.repl.bubbledrawer.ui.theme.StatusColors
 import com.repl.bubbledrawer.ui.component.StatusBadge
+import com.repl.bubbledrawer.ui.util.LocalPageBackdrop
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -104,9 +105,8 @@ fun SwitchRow(
 }
 
 /**
- * Single-select row. `OverlayDropdownPreference` is the miuix-native single-select list
- * (the guidelines' WindowSpinnerPreference ban does not apply — that ban is about
- * hand-rolled TextButton lists inside dialogs, which we do not build).
+ * Single-select row backed by the glass dropdown. The popup samples the page backdrop
+ * supplied by [PageHost] (`LocalPageBackdrop`), so it reads as a floating glass sheet.
  */
 @Composable
 fun DropdownRow(
@@ -117,13 +117,14 @@ fun DropdownRow(
     summary: String? = null,
     enabled: Boolean = true,
 ) {
-    OverlayDropdownPreference(
+    GlassDropdownPreference(
         title = title,
         summary = summary,
         enabled = enabled,
         items = items,
         selectedIndex = selectedIndex.coerceIn(0, (items.size - 1).coerceAtLeast(0)),
         onSelectedIndexChange = onSelect,
+        backdrop = LocalPageBackdrop.current,
     )
 }
 

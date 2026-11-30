@@ -41,13 +41,14 @@ fun AppIcon(
 ) {
     val context = LocalContext.current
     val px = with(LocalDensity.current) { size.roundToPx() }
+    val iconRevision = AppIconCache.revision
 
-    var imageBitmap by remember(app.packageName, app.userId, px, cloneBadge) {
+    var imageBitmap by remember(app.packageName, app.userId, px, cloneBadge, iconRevision) {
         mutableStateOf(AppIconCache.get(app.packageName, app.userId, px, cloneBadge))
     }
 
     if (imageBitmap == null) {
-        LaunchedEffect(app.packageName, app.userId, px, cloneBadge) {
+        LaunchedEffect(app.packageName, app.userId, px, cloneBadge, iconRevision) {
             val loaded = AppIconCache.loadOrGet(context, app, px, cloneBadge)
             if (loaded != null) {
                 imageBitmap = loaded

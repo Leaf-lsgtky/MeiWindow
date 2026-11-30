@@ -51,6 +51,7 @@ class PinManageModel(
     /** 应用 + 功能混排顺序；缺失时退回「应用在前、功能在后」的旧布局。 */
     private val pinnedOrderOf: () -> List<PinnedKey> = { emptyList() },
     private val onPinnedOrderChange: (List<PinnedKey>) -> Unit = {},
+    private val isFunctionPackageAvailable: (String) -> Boolean = { true },
     mainDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.Main,
 ) {
     /** 0 = 应用 (Apps), 1 = 功能 (Shortcuts / Features) */
@@ -142,7 +143,9 @@ class PinManageModel(
             val seen = mutableSetOf<String>()
             for (item in appShortcuts + desktopShortcuts + pinnedFunctionDetails) {
                 if (seen.add(item.pinKey)) {
-                    list.add(item)
+                    if (com.repl.bubbledrawer.shortcut.FunctionFanItems.isAvailable(item, isFunctionPackageAvailable)) {
+                        list.add(item)
+                    }
                 }
             }
             return list
@@ -153,10 +156,14 @@ class PinManageModel(
         get() {
             // [allShortcuts] 里已经含「自己枚举到的」与「宿主给的详情」两半，自己那份优先。
             // 两边都没有才退回占位项 —— 绝不让一条已选功能凭空消失（用户 2026-10-13 的报障）。
-            val allMap = allShortcuts.associateBy { it.pinKey }
-            val list = functionPins.mapNotNull { key ->
-                allMap[key] ?: com.repl.bubbledrawer.shortcut.FunctionPinDetails.placeholder(key)
-            }
+            val known = (appShortcuts + desktopShortcuts + pinnedFunctionDetails)
+                .distinctBy { it.pinKey }.associateBy { it.pinKey }
+            val list = com.repl.bubbledrawer.shortcut.FunctionFanItems.resolve(
+                keys = functionPins,
+                details = emptyList(),
+                isPackageAvailable = isFunctionPackageAvailable,
+                cached = { key -> known[key] },
+            )
             if (!isSearching || searchQuery.isBlank()) return list
             val q = searchQuery.trim()
             return list.filter {
@@ -329,12 +336,18 @@ class PinManageModel(
      */
     var onContentChanged: (() -> Unit)? = null
 
+    private var reloadGeneration = 0
+    private var functionLoadGeneration = 0
+
     @MainThread
     fun reload() {
+        val generation = ++reloadGeneration
         // 应用列表与功能快捷方式互不依赖：并行加载。功能页首屏不必等 AppRepository 枚举完
         // 几百个应用图标才开始解析 shortcuts.xml/缓存。
         scope.launch {
-            apps = loadApps()
+            val loaded = loadApps()
+            if (generation != reloadGeneration) return@launch
+            apps = loaded
             rebuild()
             // 键与详情一起刷新（详情决定「面板能不能把已选功能画出来」，见 allShortcuts）。
             refreshFunctionPins()
@@ -361,6 +374,7 @@ class PinManageModel(
             List<com.repl.bubbledrawer.shortcut.ShortcutItem>
             >,
     ) {
+        val generation = ++functionLoadGeneration
         functionLoading = true
         functionLoaded = 0
         functionTotal = 0
@@ -369,18 +383,21 @@ class PinManageModel(
                 val (appsList, desktopList) = kotlinx.coroutines.withContext(Dispatchers.IO) {
                     loader { loaded, total ->
                         scope.launch {
-                            functionLoaded = loaded
-                            functionTotal = total.coerceAtLeast(loaded)
+                            if (generation == functionLoadGeneration) {
+                                functionLoaded = loaded
+                                functionTotal = total.coerceAtLeast(loaded)
+                            }
                         }
                     }
                 }
+                if (generation != functionLoadGeneration) return@runCatching
                 appShortcuts = appsList
                 desktopShortcuts = desktopList
                 functionLoaded = appsList.size + desktopList.size
                 functionTotal = functionTotal.coerceAtLeast(functionLoaded)
             }
         } finally {
-            functionLoading = false
+            if (generation == functionLoadGeneration) functionLoading = false
         }
     }
 

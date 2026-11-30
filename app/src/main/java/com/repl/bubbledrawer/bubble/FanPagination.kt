@@ -12,7 +12,7 @@ object FanPagination {
     /**
      * @param capacity 每页最多几枚 tile（**含**「更多」）。分层后一个 tile 位就是一个图标位，
      *   所以容量直接由 [FanLayout.tilesPerPage] 给。
-     * @param autoFillRecommend 关了就用推荐把「收藏不满一页」的首屏填满，开了就只放收藏。
+     * @param autoFillRecommend 开了就用推荐把「收藏不满一页」的首屏填满，关了就只放收藏。
      * @param more 「更多」tile 的构造（泛型是为了单测能用字符串跑同一份实现）。
      *
      * 顺序（与移植版一致，不许改）：

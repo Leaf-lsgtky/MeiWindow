@@ -27,13 +27,20 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
  */
 
 /** Apply to the scrolling container (LazyColumn / LazyVerticalGrid) of a page. */
-fun Modifier.pageScroll(scrollBehavior: ScrollBehavior?): Modifier = this
-    .scrollEndHaptic()
-    .overScrollVertical()
-    .then(
-        if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
-        else Modifier,
-    )
+fun Modifier.pageScroll(scrollBehavior: ScrollBehavior?): Modifier {
+    val state = scrollBehavior?.state
+    return this
+        .scrollEndHaptic()
+        .overScrollVertical(
+            // `GlassTopAppBar` lifts its material when `overscrollOffset < -1f`; the
+            // callback is what feeds the bar's own scroll state.
+            onOffsetChanged = state?.let { s -> { offset: Float -> s.overscrollOffset = offset } },
+        )
+        .then(
+            if (scrollBehavior != null) Modifier.nestedScroll(scrollBehavior.nestedScrollConnection)
+            else Modifier,
+        )
+}
 
 /**
  * Top-only content padding derived from the Scaffold inner padding, plus the wide-screen

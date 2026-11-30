@@ -1,5 +1,6 @@
 .gradle/
 .kotlin/
+.tmp/
 build/
 # renamed away because a dex file in it went unreadable (Windows FS corruption); delete with
 # `chkdsk /f` on the volume — Gradle cannot recreate/remove it while the entry is damaged.

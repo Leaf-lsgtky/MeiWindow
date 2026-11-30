@@ -36,7 +36,10 @@ class ThemeActivity : ComponentActivity() {
         currentThemeMode = runCatching { ColorSchemeMode.valueOf(settings.themeMode) }.getOrDefault(ColorSchemeMode.System)
 
         setContent {
-            BubbleDrawerTheme(themeMode = currentThemeMode) {
+            BubbleDrawerTheme(
+                themeMode = currentThemeMode,
+                blurEnabled = settings.isBlurEnabled,
+            ) {
                 ThemePage(
                     initialThemeMode = currentThemeMode,
                     initialFloatingNavbar = settings.isFloatingNavbar,

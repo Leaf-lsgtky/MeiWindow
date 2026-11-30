@@ -951,11 +951,18 @@ object ShortcutRepository {
      */
     private val normalizedIcons = android.util.LruCache<String, Bitmap>(24)
 
+    /** 应用更新/卸载后不能继续用旧的宿主图标或快捷方式图标。 */
+    fun invalidateIconCaches() {
+        normalizedIcons.evictAll()
+        appIcons.evictAll()
+    }
+
     fun normalizedForeground(item: ShortcutItem, bitmap: Bitmap): Bitmap {
-        normalizedIcons.get(item.pinKey)?.let { return it }
+        val key = "${item.pinKey}@${System.identityHashCode(bitmap)}"
+        normalizedIcons.get(key)?.let { return it }
         val normalized = runCatching { normalizeTransparentForeground(bitmap, 192, 0.62f) }
             .getOrDefault(bitmap)
-        normalizedIcons.put(item.pinKey, normalized)
+        normalizedIcons.put(key, normalized)
         return normalized
     }
 

@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.repl.bubbledrawer.R
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
+import top.yukonga.miuix.kmp.icon.glass.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -86,7 +86,7 @@ fun SearchCloseButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = MiuixIcons.Close,
+            imageVector = MiuixIcons.Glass.Close,
             contentDescription = stringResource(R.string.search_cancel),
             tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             modifier = Modifier.size(16.dp),

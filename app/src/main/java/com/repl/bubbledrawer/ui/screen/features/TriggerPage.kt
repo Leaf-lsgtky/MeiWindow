@@ -53,7 +53,7 @@ class TriggerActivity : ComponentActivity() {
         val themeMode = runCatching { ColorSchemeMode.valueOf(appSettings.themeMode) }.getOrDefault(ColorSchemeMode.System)
 
         setContent {
-            BubbleDrawerTheme(themeMode = themeMode) {
+            BubbleDrawerTheme(themeMode = themeMode, blurEnabled = appSettings.isBlurEnabled) {
                 val state by stateFlow.collectAsStateWithLifecycle(
                     initialValue = SettingsStore.currentState(applicationContext),
                 )

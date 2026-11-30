@@ -5,7 +5,12 @@ plugins {
 
 android {
     namespace = "com.repl.bubbledrawer"
-    compileSdk = 37
+    // Miuix 0.9.5-rc02 AAR metadata requires compileSdk 37 minor level 2.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
 
     defaultConfig {
         applicationId = "com.repl.bubbledrawer"
@@ -23,7 +28,7 @@ android {
                     commandLine("git", "rev-list", "--count", "HEAD")
                 }.standardOutput.asText.get().trim().toInt()
             }.getOrDefault(1)
-        versionName = providers.gradleProperty("versionName").orNull ?: "1.4.7"
+        versionName = providers.gradleProperty("versionName").orNull ?: "1.5.0"
         // The About page's project link. Kept next to the version because both are "facts about
         // this build", not runtime state, and neither should be re-typed by hand on a screen.
         buildConfigField("String", "REPOSITORY_URL", "\"https://github.com/Leaf-lsgtky/MeiWindow\"")
@@ -109,6 +114,9 @@ dependencies {
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons)
     implementation(libs.miuix.blur)
+    implementation(libs.miuix.material)
+    implementation(libs.miuix.glass)
+    implementation(libs.miuix.glass.icons)
     implementation(libs.miuix.nav)
     implementation(libs.material.icons.extended)
 

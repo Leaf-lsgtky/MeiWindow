@@ -5,7 +5,7 @@ activityCompose = "1.13.0"
 composeBom = "2026.06.01"
 lifecycle = "2.11.0"
 coroutines = "1.11.0"
-miuix = "0.9.4-rc01"
+miuix = "0.9.5-rc02"
 immutable = "0.5.2"
 libxposed = "102.0.0"
 hiddenApiBypass = "6.1"
@@ -24,6 +24,9 @@ miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "m
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
 miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
 miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
+miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material-android", version.ref = "miuix" }
+miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass-android", version.ref = "miuix" }
+miuix-glass-icons = { module = "top.yukonga.miuix.kmp:miuix-glass-icons-android", version.ref = "miuix" }
 miuix-nav = { module = "top.yukonga.miuix.kmp:miuix-nav-android", version.ref = "miuix" }
 material-icons-extended = { module = "androidx.compose.material:material-icons-extended" }
 circleimageview = { module = "de.hdodenhof:circleimageview", version = "3.1.0" }

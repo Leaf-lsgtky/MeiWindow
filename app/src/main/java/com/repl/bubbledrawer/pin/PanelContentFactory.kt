@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -11,20 +12,27 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.OnBackInvokedDefaultInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import com.repl.bubbledrawer.ui.theme.BubbleDrawerTheme
 import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
+import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 
 /**
  * View-tree owners for a [ComposeView] that lives in a window with NO Activity — the
  * SystemUI overlay panel. Compose needs a LifecycleOwner (recomposer cancellation), a
- * ViewModelStoreOwner and a SavedStateRegistryOwner (`rememberSaveable` inside miuix's
- * TopAppBar state); without them the first composition throws. All three are the plain
- * java setters on the view, driven by [resume]/[destroy] from the host window cycle.
+ * ViewModelStoreOwner, a SavedStateRegistryOwner (`rememberSaveable` inside miuix's
+ * TopAppBar state), and a NavigationEventDispatcherOwner (Glass search's back handler).
+ * Owners are tagged on the view and driven by [resume]/[destroy] from the host window cycle.
  */
-class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner {
+class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegistryOwner,
+    NavigationEventDispatcherOwner {
 
     private val registry = LifecycleRegistry(this)
     private val store = ViewModelStore()
@@ -33,6 +41,7 @@ class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegi
     override val lifecycle: Lifecycle get() = registry
     override val viewModelStore: ViewModelStore get() = store
     override val savedStateRegistry: SavedStateRegistry get() = savedStateController.savedStateRegistry
+    override val navigationEventDispatcher = NavigationEventDispatcher()
 
     init {
         savedStateController.performRestore(null)
@@ -47,6 +56,7 @@ class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegi
 
     /** Window is down: the recomposer is cancelled and the store is cleared. */
     fun destroy() {
+        navigationEventDispatcher.dispose()
         registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
@@ -68,6 +78,11 @@ class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegi
             view,
             className = "androidx.savedstate.ViewTreeSavedStateRegistryOwner",
             owner = this as SavedStateRegistryOwner,
+        )
+        setViewTreeOwner(
+            view,
+            className = "androidx.navigationevent.ViewTreeNavigationEventDispatcherOwner",
+            owner = this as NavigationEventDispatcherOwner,
         )
     }
 
@@ -116,9 +131,9 @@ class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegi
 
 /**
  * The 更多 panel content: the SAME [PinManageScreen] the Activity hosts, inside the
- * SystemUI overlay window (方案 B). Solid background by design — the panel is a floating
- * window, so there is nothing behind it to blur (docs/ui-guidelines.md: blur only where a
- * backdrop can actually be sampled).
+ * SystemUI overlay window (方案 B). The page records its own opaque content backdrop for
+ * the Glass top bar, segmented tabs, and search overlay. It does not sample the underlying
+ * app window, which keeps the floating panel's appearance independent of the app behind it.
  *
  * Font/display scaling note: the caller wraps the Context so the panel ignores the
  * system font scale; [BubbleDrawerTheme] still resolves the same palette.
@@ -164,7 +179,15 @@ object PanelContentFactory {
         owners.attachTo(windowRoot)
         owners.attachTo(view)
         view.setContent {
-            BubbleDrawerTheme {
+            // Record/sample only this panel page; the surface remains shader-gated by the
+            // shared backdrop helper on unsupported runtime versions.
+            // This panel deliberately stays white, including its sampled glass scene.
+            // Use the matching light palette so system dark mode cannot turn its text white.
+            BubbleDrawerTheme(
+                themeMode = ColorSchemeMode.Light,
+                blurEnabled = true,
+                lightSurfaceColor = Color.White,
+            ) {
                 // LocalContext: the themed module-resources context, so R.string/R.color
                 // inside the panel resolve to the MODULE's values.
                 // LocalView: deliberately NOT overridden — compose provides its own
@@ -172,14 +195,41 @@ object PanelContentFactory {
                 // supplying the outer ComposeView crashes inside viewinterop.
                 CompositionLocalProvider(
                     LocalContext provides context,
+                    LocalNavigationEventDispatcherOwner provides owners,
                 ) {
-                    DisposableEffect(Unit) {
-                        onDispose { owners.destroy() }
+                    DisposableEffect(windowRoot) {
+                        // This overlay has no ComponentActivity to connect system back events.
+                        // Bind the search handler to this window's dispatcher after attachment;
+                        // FanHost's dispatchKeyEvent continues to handle legacy back keys.
+                        var input: OnBackInvokedDefaultInput? = null
+                        val listener = object : View.OnAttachStateChangeListener {
+                            override fun onViewAttachedToWindow(view: View) {
+                                val dispatcher = view.findOnBackInvokedDispatcher() ?: return
+                                input = OnBackInvokedDefaultInput(dispatcher).also {
+                                    owners.navigationEventDispatcher.addInput(it)
+                                }
+                            }
+
+                            override fun onViewDetachedFromWindow(view: View) {
+                                input?.let(owners.navigationEventDispatcher::removeInput)
+                                input = null
+                            }
+                        }
+                        windowRoot.addOnAttachStateChangeListener(listener)
+                        if (windowRoot.isAttachedToWindow) {
+                            listener.onViewAttachedToWindow(windowRoot)
+                        }
+                        onDispose {
+                            windowRoot.removeOnAttachStateChangeListener(listener)
+                            input?.let(owners.navigationEventDispatcher::removeInput)
+                            owners.destroy()
+                        }
                     }
                     androidx.compose.runtime.LaunchedEffect(model.isSearching) {
                         onFocusChange?.invoke(model.isSearching)
                     }
                     val backdrop = rememberBlurBackdrop()
+                    val scrollBehavior = MiuixScrollBehavior()
                     PinManageScreen(
                         model = model,
                         chrome = Chrome.PANEL,
@@ -190,6 +240,7 @@ object PanelContentFactory {
                         onToggleManage = model::toggleManageMode,
                         manageLabel = manageLabelOf(model),
                         backdrop = backdrop,
+                        scrollBehavior = scrollBehavior,
                         onLaunchShortcut = onLaunchShortcut,
                     )
                 }

@@ -21,6 +21,25 @@ class PinCodecTest {
     }
 
     @Test
+    fun legacyDuplicatesAreRemovedWithoutMergingTheClone() {
+        val raw = "com.a#0;com.a#999;com.a;com.a#999"
+        val unique = listOf(PinnedRef("com.a", 0), PinnedRef("com.a", 999))
+        assertEquals(unique, PinCodec.decode(raw))
+        assertEquals("com.a#0;com.a#999", PinCodec.encode(unique + unique))
+    }
+
+    @Test
+    fun oneUnpinRemovesAllLegacyDuplicatesButKeepsTheClone() {
+        var raw = "com.a#0;com.a#0;com.a#999"
+        val store = PinStore(object : PinBackend {
+            override fun read(): String = raw
+            override fun write(value: String) { raw = value }
+        })
+        org.junit.Assert.assertFalse(store.toggle(com.repl.bubbledrawer.pinyin.BubbleApp("com.a", "A")))
+        assertEquals(listOf(PinnedRef("com.a", 999)), store.pins())
+    }
+
+    @Test
     fun capAtSix() {
         val many = (1..9).map { PinnedRef("p$it") }
         assertEquals(9, many.size)

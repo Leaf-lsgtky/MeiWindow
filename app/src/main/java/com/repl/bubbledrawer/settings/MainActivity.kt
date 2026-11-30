@@ -8,17 +8,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.MutatePriority
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,9 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -41,30 +38,25 @@ import com.repl.bubbledrawer.ui.screen.features.FeaturesPageView
 import com.repl.bubbledrawer.ui.screen.home.HomePageView
 import com.repl.bubbledrawer.ui.screen.settings.SettingsPageView
 import com.repl.bubbledrawer.ui.theme.BubbleDrawerTheme
+import com.repl.bubbledrawer.ui.util.PageHost
+import com.repl.bubbledrawer.ui.util.pageBackdrop
+import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
 import com.repl.bubbledrawer.xposed.SettingsStore
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBar
-import top.yukonga.miuix.kmp.basic.FloatingNavigationBarItem
-import top.yukonga.miuix.kmp.basic.FloatingToolbarDefaults
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationBarItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurDefaults
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.icon.glass.ControlCenter
+import top.yukonga.miuix.kmp.icon.glass.HomeFill
+import top.yukonga.miuix.kmp.icon.glass.SettingsFill
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Main entrance activity structured with 3 tabs following HyperMusicCover:
+ * Main entrance activity structured with 3 glass tabs:
  * 1. 首页 (Home) - 状态监控与核心全局开关
  * 2. 功能 (Features) - 各核心独立功能专页分类中心
  * 3. 设置 (Settings) - 主题、视觉效果、备份管理与关于页入口
@@ -107,7 +99,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BubbleDrawerTheme(themeMode = themeMode) {
+            BubbleDrawerTheme(
+                themeMode = themeMode,
+                blurEnabled = appSettings.isBlurEnabled,
+            ) {
                 val state by stateFlow.collectAsStateWithLifecycle(
                     initialValue = SettingsStore.currentState(applicationContext),
                 )
@@ -116,7 +111,6 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     actions = actions,
                     isFloatingNavbar = appSettings.isFloatingNavbar,
-                    isBlurEnabled = appSettings.isBlurEnabled,
                 )
             }
         }
@@ -128,7 +122,6 @@ private fun MainContent(
     state: com.repl.bubbledrawer.xposed.SettingsUiState,
     actions: SettingsActions,
     isFloatingNavbar: Boolean,
-    isBlurEnabled: Boolean,
 ) {
     val pagerState = rememberPagerState(pageCount = { 3 })
     var selectedIndex by remember { mutableIntStateOf(0) }
@@ -141,7 +134,11 @@ private fun MainContent(
         stringResource(R.string.tab_features),
         stringResource(R.string.tab_settings),
     )
-    val icons = listOf(MiuixIcons.Home, MiuixIcons.Tune, MiuixIcons.Settings)
+    val icons: List<ImageVector> = listOf(
+        MiuixIcons.Glass.HomeFill,
+        MiuixIcons.Glass.ControlCenter,
+        MiuixIcons.Glass.SettingsFill,
+    )
 
     LaunchedEffect(pagerState.currentPage) {
         if (!isNavigating && selectedIndex != pagerState.currentPage) {
@@ -149,11 +146,9 @@ private fun MainContent(
         }
     }
 
-    val surfaceColor = MiuixTheme.colorScheme.surface
-    val backdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
-        drawContent()
-    }
+    // Recorded around the pager only: the navigation bar floats above it and samples it,
+    // but must not be part of the recording itself.
+    val navBackdrop = rememberBlurBackdrop()
 
     fun goToPage(index: Int) {
         if (index == selectedIndex) return
@@ -197,45 +192,48 @@ private fun MainContent(
         goToPage(0)
     }
 
-    Scaffold(
-        bottomBar = {
-            BottomBar(
-                isFloating = isFloatingNavbar,
-                items = items,
-                icons = icons,
-                selectedIndex = selectedIndex,
-                backdrop = backdrop,
-                blurActive = isBlurEnabled,
-                onItemSelected = { goToPage(it) },
-            )
-        },
-    ) { globalPadding ->
-        val navBarHeight = globalPadding.calculateBottomPadding()
+    PageHost(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MiuixTheme.colorScheme.surface,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            popupHost = {},
+            bottomBar = {
+                BottomBar(
+                    isFloating = isFloatingNavbar,
+                    items = items,
+                    icons = icons,
+                    selectedIndex = selectedIndex,
+                    backdrop = navBackdrop,
+                    onItemSelected = { goToPage(it) },
+                )
+            },
+        ) { globalPadding ->
+            val navBarHeight = globalPadding.calculateBottomPadding()
 
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isBlurEnabled) Modifier.layerBackdrop(backdrop) else Modifier)
-                .background(surfaceColor),
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                beyondViewportPageCount = 1,
-                overscrollEffect = null,
-                modifier = Modifier.fillMaxSize(),
-            ) { page ->
-                when (page) {
-                    0 -> HomePageView(
-                        state = state,
-                        actions = actions,
-                        extraBottomPadding = navBarHeight,
-                    )
-                    1 -> FeaturesPageView(
-                        extraBottomPadding = navBarHeight,
-                    )
-                    2 -> SettingsPageView(
-                        extraBottomPadding = navBarHeight,
-                    )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (navBackdrop != null) Modifier.pageBackdrop(navBackdrop) else Modifier),
+            ) {
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    overscrollEffect = null,
+                    modifier = Modifier.fillMaxSize(),
+                ) { page ->
+                    when (page) {
+                        0 -> HomePageView(
+                            state = state,
+                            actions = actions,
+                            extraBottomPadding = navBarHeight,
+                        )
+                        1 -> FeaturesPageView(
+                            extraBottomPadding = navBarHeight,
+                        )
+                        2 -> SettingsPageView(
+                            extraBottomPadding = navBarHeight,
+                        )
+                    }
                 }
             }
         }
@@ -246,83 +244,36 @@ private fun MainContent(
 private fun BottomBar(
     isFloating: Boolean,
     items: List<String>,
-    icons: List<androidx.compose.ui.graphics.vector.ImageVector>,
+    icons: List<ImageVector>,
     selectedIndex: Int,
-    backdrop: LayerBackdrop?,
-    blurActive: Boolean,
+    backdrop: top.yukonga.miuix.kmp.blur.LayerBackdrop?,
     onItemSelected: (Int) -> Unit,
 ) {
-    if (isFloating) {
-        val floatingBarColor =
-            if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surfaceContainer
-        val floatingBarShape = RoundedCornerShape(FloatingToolbarDefaults.CornerRadius)
-
-        FloatingNavigationBar(
-            modifier = if (blurActive && backdrop != null) {
-                Modifier.textureBlur(
-                    backdrop = backdrop,
-                    shape = floatingBarShape,
-                    blurRadius = 25f,
-                    colors = BlurDefaults.blurColors(
-                        blendColors = listOf(
-                            BlendColorEntry(color = MiuixTheme.colorScheme.surfaceContainer.copy(0.4f)),
-                        ),
-                    ),
-                )
-            } else {
-                Modifier
-            },
-            color = floatingBarColor,
-        ) {
-            items.forEachIndexed { index, label ->
-                FloatingNavigationBarItem(
-                    selected = selectedIndex == index,
-                    onClick = { onItemSelected(index) },
-                    icon = icons[index],
-                    label = label,
-                    enabled = true,
-                )
-            }
+    val glassItems = remember(items, icons) {
+        items.mapIndexed { index, label ->
+            GlassNavigationItem(
+                icon = icons[index],
+                label = label,
+                contentDescription = label,
+            )
         }
-    } else {
-        val barColor = if (blurActive) Color.Transparent else MiuixTheme.colorScheme.surface
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (blurActive && backdrop != null) {
-                        Modifier.textureBlur(
-                            backdrop = backdrop,
-                            shape = RectangleShape,
-                            blurRadius = 25f,
-                            colors = BlurDefaults.blurColors(
-                                blendColors = listOf(
-                                    BlendColorEntry(color = MiuixTheme.colorScheme.surface.copy(0.5f)),
-                                ),
-                            ),
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-                .background(barColor)
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = {},
-                ),
-        ) {
-            NavigationBar(color = barColor) {
-                items.forEachIndexed { index, label ->
-                    NavigationBarItem(
-                        selected = selectedIndex == index,
-                        onClick = { onItemSelected(index) },
-                        icon = icons[index],
-                        label = label,
-                        enabled = true,
-                    )
-                }
-            }
-        }
+    }
+    BoxWithConstraints(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        // Same sizing rule as InstallerX-Revived's floating bottom bar: each destination
+        // keeps a 76.dp minimum slot, and the capsule itself only spans that content instead
+        // of stretching across the whole window. The cap leaves breathing room on narrow screens.
+        val horizontalMargin = if (isFloating) 24.dp else 12.dp
+        val desiredWidth = 76.dp * items.size + GlassNavigationBarDefaults.ContentPaddingHorizontal * 2
+        val barWidth = desiredWidth.coerceAtMost((maxWidth - horizontalMargin * 2).coerceAtLeast(96.dp))
+        GlassNavigationBar(
+            items = glassItems,
+            selectedIndex = selectedIndex,
+            onSelect = onItemSelected,
+            backdrop = backdrop,
+            modifier = Modifier.width(barWidth),
+        )
     }
 }

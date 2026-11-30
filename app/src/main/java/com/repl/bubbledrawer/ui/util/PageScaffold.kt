@@ -15,32 +15,23 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.repl.bubbledrawer.R
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import com.repl.bubbledrawer.ui.component.AdaptiveTopAppBar
+import com.repl.bubbledrawer.ui.component.BackNavigationIcon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.ScrollBehavior
-import top.yukonga.miuix.kmp.basic.TopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Standard page frame adhering strictly to docs/ui-guidelines.md:
- * - Scaffold + TopAppBar(scrollBehavior) + LazyColumn
- * - BlurredBar with backdrop & transparent bar color when blur is active
- * - pageScroll (scrollEndHaptic + overScrollVertical + nestedScroll)
- * - contentSidePadding for wide-screen centering
- * - horizontalCutoutPadding on secondary pages (onBack != null)
- * - extraBottomPadding support for the 4 Pager Tabs
+ * Standard glass page frame for Miuix 0.9.5-rc02:
+ * - [PageHost] keeps the popup host outside the recorded page backdrop;
+ * - `GlassTopAppBar` (via [AdaptiveTopAppBar]) with a content-sampled progressive band;
+ * - LazyColumn carries `scrollEndHaptic + overScrollVertical + nestedScroll`;
+ * - `contentPadding` sets top only (plus the wide-screen side inset); pages close with
+ *   [PageBottomSpacer];
+ * - secondary pages get horizontal cutout padding; the 3 pager tabs pass their bottom bar
+ *   height through [extraBottomPadding].
  */
 @Composable
 fun PageScaffold(
@@ -53,63 +44,48 @@ fun PageScaffold(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val backdrop = rememberBlurBackdrop()
-    val isSecondary = onBack != null
-    val barColor = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface
 
-    Scaffold(
-        floatingActionButton = floatingActionButton,
-        topBar = {
-            BlurredBar(backdrop = backdrop, scrollBehavior = scrollBehavior) {
-                TopAppBar(
-                    title = title,
-                    color = barColor,
-                    scrollBehavior = scrollBehavior,
-                    navigationIcon = {
-                        if (onBack != null) {
-                            PageBackButton(onBack = onBack)
-                        }
-                    },
-                    actions = actions,
-                )
-            }
-        },
-        contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
-            .only(WindowInsetsSides.Horizontal),
-    ) { innerPadding ->
-        val direction = LocalLayoutDirection.current
-        val side = contentSidePadding()
-        val contentPadding = PaddingValues(
-            start = innerPadding.calculateStartPadding(direction) + side,
-            top = innerPadding.calculateTopPadding() + 8.dp,
-            end = innerPadding.calculateEndPadding(direction) + side,
-            bottom = if (extraBottomPadding > 0.dp) innerPadding.calculateBottomPadding() + extraBottomPadding else 0.dp,
-        )
-
-        LazyColumn(
-            overscrollEffect = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .then(if (isSecondary) Modifier.horizontalCutoutPadding() else Modifier)
-                .pageBackdrop(backdrop)
-                .pageScroll(scrollBehavior),
-            contentPadding = contentPadding,
-            content = content,
-        )
-    }
-}
-
-/** Standard back navigation button */
-@Composable
-fun PageBackButton(onBack: () -> Unit) {
-    IconButton(onClick = onBack) {
-        val layoutDirection = LocalLayoutDirection.current
-        Icon(
-            modifier = Modifier.graphicsLayer {
-                if (layoutDirection == LayoutDirection.Rtl) scaleX = -1f
+    PageHost(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            floatingActionButton = floatingActionButton,
+            // Dialogs render in PageHost's popup slot, never inside the recorded page layer.
+            popupHost = {},
+            topBar = {
+                BlurredBar(backdrop = backdrop) {
+                    AdaptiveTopAppBar(
+                        title = title,
+                        scrollBehavior = scrollBehavior,
+                        navigationIcon = {
+                            if (onBack != null) {
+                                BackNavigationIcon(onClick = onBack)
+                            }
+                        },
+                        actions = actions,
+                    )
+                }
             },
-            imageVector = MiuixIcons.Back,
-            contentDescription = stringResource(R.string.back),
-            tint = MiuixTheme.colorScheme.onBackground,
-        )
+            contentWindowInsets = WindowInsets.systemBars.add(WindowInsets.displayCutout)
+                .only(WindowInsetsSides.Horizontal),
+        ) { innerPadding ->
+            val direction = LocalLayoutDirection.current
+            val side = contentSidePadding()
+            val contentPadding = PaddingValues(
+                start = innerPadding.calculateStartPadding(direction) + side,
+                top = innerPadding.calculateTopPadding() + 8.dp,
+                end = innerPadding.calculateEndPadding(direction) + side,
+                bottom = if (extraBottomPadding > 0.dp) innerPadding.calculateBottomPadding() + extraBottomPadding else 0.dp,
+            )
+
+            LazyColumn(
+                overscrollEffect = null,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pageBackdrop(backdrop)
+                    .horizontalCutoutPadding()
+                    .pageScroll(scrollBehavior),
+                contentPadding = contentPadding,
+                content = content,
+            )
+        }
     }
 }

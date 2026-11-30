@@ -19,12 +19,18 @@ object FunctionFanItems {
     fun resolve(
         keys: List<String>,
         details: List<ShortcutItem>,
+        isPackageAvailable: (String) -> Boolean = { true },
         cached: (String) -> ShortcutItem?,
     ): List<ShortcutItem> {
         if (keys.isEmpty()) return emptyList()
         val byKey = details.associateBy { it.pinKey }
-        return keys.map { key ->
-            cached(key) ?: byKey[key] ?: FunctionPinDetails.placeholder(key)
+        return keys.distinct().mapNotNull { key ->
+            val item = cached(key) ?: byKey[key] ?: FunctionPinDetails.placeholder(key)
+            item.takeIf { isAvailable(it, isPackageAvailable) }
         }
     }
+
+    /** 枚举缺失仍可回退详情，但宿主已卸载/停用或条目明确禁用时不能占扇形格位。 */
+    fun isAvailable(item: ShortcutItem, isPackageAvailable: (String) -> Boolean): Boolean =
+        item.isEnabled && (AggregatePayment.isEntry(item) || isPackageAvailable(item.packageName))
 }

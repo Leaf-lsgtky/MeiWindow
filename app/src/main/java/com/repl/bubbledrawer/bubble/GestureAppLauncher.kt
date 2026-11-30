@@ -175,7 +175,11 @@ class GestureAppLauncher @JvmOverloads constructor(
 
     /** setAdapter (:829-845): rebuild children, assign angles. */
     fun setAdapter(a: SlideAdapter?) {
-        if (adapter !== a) removeAllViews()
+        if (adapter === a) return
+        // 重绑后旧 index 可能已指向补位的另一个应用；抬手前必须重新命中，不能误启动。
+        unhover(hoveredIndex)
+        hoveredIndex = -1
+        removeAllViews()
         adapter = a ?: return
         val n = a.count
         for (i in 0 until n) {

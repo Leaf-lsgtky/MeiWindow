@@ -27,7 +27,7 @@ class CreditsActivity : ComponentActivity() {
         val themeMode = runCatching { ColorSchemeMode.valueOf(appSettings.themeMode) }.getOrDefault(ColorSchemeMode.System)
 
         setContent {
-            BubbleDrawerTheme(themeMode = themeMode) {
+            BubbleDrawerTheme(themeMode = themeMode, blurEnabled = appSettings.isBlurEnabled) {
                 CreditsPage(onBack = { finish() })
             }
         }

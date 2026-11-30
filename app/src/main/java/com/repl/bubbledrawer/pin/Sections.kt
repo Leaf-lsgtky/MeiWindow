@@ -72,25 +72,26 @@ object Sections {
         recommendCount: Int = RECOMMEND_TOP_N,
         recommendedApps: List<BubbleApp> = emptyList(),
     ): ImmutableList<Cell> {
-        val pinnedKeys = pins.map { "${it.packageName}#${it.userId}" }.toSet()
+        val byRef = all.associateBy { PinnedRef(it.packageName, it.userId) }
+        val pinnedApps = pins.distinct().mapNotNull { byRef[it] }
+        val pinnedKeys = pinnedApps.map { "${it.packageName}#${it.userId}" }.toSet()
         val out = ArrayList<Cell>()
 
         out.add(Cell.PinHead)
-        if (pins.isEmpty()) {
+        if (pinnedApps.isEmpty()) {
             // SlideLaunchAppSettings:1034 — click_add_tip VISIBLE(0) only while empty
             out.add(Cell.EmptyHint)
         } else {
             // no "★" text row in the original: the ★ area is AppDragLayout right below
             // the 已添加 head; ★ exists only as the index-bar current marker (:326)
-            for (ref in pins) {
-                all.firstOrNull { it.packageName == ref.packageName && it.userId == ref.userId }
-                    ?.let { out.add(Cell.Pin(it)) }
-            }
+            pinnedApps.forEach { out.add(Cell.Pin(it)) }
         }
 
         if (recommend && recommendCount > 0) {
             val rec = if (recommendedApps.isNotEmpty()) {
-                recommendedApps.filter { "${it.packageName}#${it.userId}" !in pinnedKeys }.take(recommendCount)
+                recommendedApps.mapNotNull { byRef[PinnedRef(it.packageName, it.userId)] }
+                    .distinctBy { PinnedRef(it.packageName, it.userId) }
+                    .filter { "${it.packageName}#${it.userId}" !in pinnedKeys }.take(recommendCount)
             } else {
                 all.filter { it.usageCount > 0 && "${it.packageName}#${it.userId}" !in pinnedKeys }
                     .sortedByDescending { it.usageCount }
