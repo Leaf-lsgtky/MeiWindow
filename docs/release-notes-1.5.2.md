@@ -1,0 +1,3 @@
+- **修复：锁屏点通知不再被轻量打开做成小窗**：SystemUI 侧的通知判定原先只看总开关、横竖屏和包名，没有判断锁屏状态；锁屏通知点击和普通通知点击走同一条注入链路，因此也会被塞入 FREEFORM 的 `ActivityOptions`。现在在锁屏入口统一按 `KeyguardManager.isKeyguardLocked` 放行，并保留 2 秒的锁屏点击封口，避免解锁动画期间后续 `PendingIntent.send` 环节再次注入小窗。
+- **修复：控制中心长按的锁屏保护恢复**：`QSTileImpl.handleLongClick` 与插件磁贴视图两个入口都恢复锁屏判断，锁屏上的磁贴长按交回 MIUI 的解锁流程。
+- **验证说明**：新增 2 项锁屏判定单测；本地 `:app:testDebugUnitTest` 385 项通过、1 项跳过。正式 APK 由 GitHub Actions `Release` 工作流构建，并校验发布签名、LSPosed 入口与 system / SystemUI 作用域。锁屏修复尚未在反馈设备上完成真机验证（当前 adb 无设备）。
