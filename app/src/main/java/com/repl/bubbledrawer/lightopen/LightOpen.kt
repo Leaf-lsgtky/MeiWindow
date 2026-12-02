@@ -217,24 +217,30 @@ object LightOpen {
      *        也就是"这个通知属于哪个应用" —— 与目标 Activity 可能不同（例如系统代理通知），
      *        但它是这次启动真正要带起来的应用，所以按它判定。
      * @param isPortrait 点击发生时屏幕是否为竖屏。
+     * @param keyguardLocked 点击发生时是否处于锁屏（或锁屏解锁过程中）。锁屏上的启动交给 MIUI
+     *        自己走解锁流程，不能注入小窗 —— 否则锁屏上点通知也会变成小窗。
      */
     fun notificationDecision(
         settings: LightOpenSettings,
         creatorPackage: String?,
         isPortrait: Boolean,
+        keyguardLocked: Boolean,
     ): LightOpenDecision {
         if (!settings.enabled) return LightOpenDecision.LEAVE
+        if (keyguardLocked) return LightOpenDecision.LEAVE
         if (creatorPackage.isNullOrBlank()) return LightOpenDecision.LEAVE
         val on = if (isPortrait) settings.notificationPortrait else settings.notificationLandscape
         return if (on) LightOpenDecision.FORCE_FREEFORM else LightOpenDecision.LEAVE
     }
 
-    /** 控制中心长按磁贴是否强制小窗。 */
+    /** 控制中心长按磁贴是否强制小窗（锁屏上的长按同样交给 MIUI 的解锁流程）。 */
     fun controlCenterDecision(
         settings: LightOpenSettings,
         targetPackage: String?,
+        keyguardLocked: Boolean,
     ): LightOpenDecision {
         if (!settings.enabled || !settings.controlCenter) return LightOpenDecision.LEAVE
+        if (keyguardLocked) return LightOpenDecision.LEAVE
         if (targetPackage.isNullOrBlank()) return LightOpenDecision.LEAVE
         return LightOpenDecision.FORCE_FREEFORM
     }

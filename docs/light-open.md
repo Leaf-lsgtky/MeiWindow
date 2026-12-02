@@ -71,7 +71,8 @@ if (caller != null && "com.android.systemui".equals(caller.mName)) {
 | `QSTileImpl.handleLongClick(Expandable)` | SystemUI 自己的磁贴（WiFi/蓝牙等） | — |
 
 **② 消费**：`ActivityStarterUtilsKt.createActivityOptions(int, RemoteAnimationAdapter)` 是 SystemUI 造
-options 的唯一出口，命中上膛就把小窗 bundle 换进去，MIUI 自己的锁屏解锁、通知动画、面板收起全部保持原样。
+options 的唯一出口，命中上膛就把小窗 bundle 换进去。锁屏上的点击在入口就按 `KeyguardManager.isKeyguardLocked`
+放行（并留 2 秒的锁屏点击封口给后续钩子），不会命中上膛；MIUI 自己的锁屏解锁、通知动画、面板收起全部保持原样。
 上膛带 2 秒 TTL，过期/未命中都会打日志。
 
 **③ 兜底**（有些路径不走上面两个）
@@ -107,6 +108,7 @@ ROM 只排除：真实调用进程是 SystemUI、`aInfo == null`、`needFullScre
 | 系统拦截框（`com.miui.securitycenter`） | 小米安全中心"是否允许"弹窗不参与小窗（真实目标在用户点"允许"后的第二次启动里） |
 | Gemini 启动蹦床（`com.google.android.apps.bard` → `com.google.android.googlequicksearchbox`） | 桌面启动 Gemini 时的蹦床跳转保持全屏（本质是"桌面启动"的延续） |
 | SystemUI 侧：目标 ∈ `{android, com.android.systemui, com.miui.home}` | 系统界面自身的启动不参与（`LightOpenSystemUi.SYSTEM_PACKAGES`） |
+| SystemUI 侧：`KeyguardManager.isKeyguardLocked`（含点击后 2 秒封口） | 锁屏通知/磁贴点击；解锁流程交给 MIUI，绝不注入小窗 |
 
 另外 `packageSupportFreeform()` 为假的目标（不可 resize、MIUI freeform 黑名单/云控名单）会让
 `MiuiMultiWindowUtils.getActivityOptions(...)` 返回 `null`：SystemUI 侧这时退到自造的
@@ -117,9 +119,9 @@ ROM 只排除：真实调用进程是 SystemUI、`aInfo == null`、`needFullScre
 
 | 开关 | 判定函数 | 生效进程 |
 |---|---|---|
-| 竖屏点通知以小窗打开 | `notificationDecision(settings, 通知归属包, isPortrait=true)` | SystemUI |
-| 横屏点通知以小窗打开 | `notificationDecision(settings, 通知归属包, isPortrait=false)` | SystemUI |
-| 控制中心长按以小窗打开 | `controlCenterDecision(settings, targetPkg)` | SystemUI |
+| 竖屏点通知以小窗打开 | `notificationDecision(settings, 通知归属包, isPortrait=true, keyguardLocked)` | SystemUI |
+| 横屏点通知以小窗打开 | `notificationDecision(settings, 通知归属包, isPortrait=false, keyguardLocked)` | SystemUI |
+| 控制中心长按以小窗打开 | `controlCenterDecision(settings, targetPkg, keyguardLocked)` | SystemUI |
 | 分享至应用（SEND / SEND_MULTIPLE） | `jumpDecision(...)` | system_server |
 | 文本操作 | `jumpDecision(...)`：`PROCESS_TEXT` / `WEB_SEARCH`；或带 `android.view.textclassifier.extra.FROM_TEXT_CLASSIFIER` 的 Intent；或带选中文本 extra 的 `VIEW` | system_server |
 | 应用间跳转（白/黑名单，按**目标**应用匹配） | `jumpDecision(...)` | system_server |

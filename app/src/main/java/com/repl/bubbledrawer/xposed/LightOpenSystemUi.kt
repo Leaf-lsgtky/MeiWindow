@@ -1,6 +1,7 @@
 package com.repl.bubbledrawer.xposed
 
 import android.app.ActivityOptions
+import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -106,6 +107,29 @@ class LightOpenSystemUi(
     /** 清理"没被取走的上膛"用：延迟一点点，给可能异步的 ActivityStarter 留出取走的时间。 */
     private val armClearHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
+    /**
+     * 锁屏点击的短“封口”：锁屏上点通知会连续经过多个钩子（入口 Runnable → `PendingIntent.send`），
+     * 入口看到锁屏时后面的环节可能已经在解锁动画里，`isKeyguardLocked` 会变成 false。这里把
+     * “这次点击来自锁屏”记成一小段时间，保证同一次点击的后续钩子也不会再注入小窗。
+     */
+    @Volatile
+    private var keyguardBlockedUntil: Long = 0L
+
+    /** 当前是否处于锁屏（或刚锁屏点击后的封口期）。锁屏上的启动交给 MIUI 自己走解锁流程。 */
+    private fun keyguardBlocked(context: Context?): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (now < keyguardBlockedUntil) return true
+        val ctx = context ?: getContext() ?: return false
+        val locked = runCatching {
+            (ctx.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.isKeyguardLocked == true
+        }.getOrDefault(false)
+        if (locked) {
+            keyguardBlockedUntil = now + KEYGUARD_BLOCK_MS
+            module.log(Log.INFO, TAG, "LIGHT_OPEN_KEYGUARD_BLOCKED")
+        }
+        return locked
+    }
+
     /** `MiuiMultiWindowUtils.getActivityOptions(Context, String, boolean, boolean)`（miui-framework.jar）。 */
     private val activityOptionsMethod: Method? by lazy {
         runCatching {
@@ -180,16 +204,21 @@ class LightOpenSystemUi(
                 val animController = chain.thisObject
                 val context = getContext(readField(animController, "context") as? Context)
                 val portrait = context?.let { isPortrait(it) } ?: true
+                val keyguardLocked = if (settings.enabled && packageName != null && packageName !in SYSTEM_PACKAGES) {
+                    keyguardBlocked(context)
+                } else {
+                    false
+                }
                 val decision = if (!settings.enabled || packageName == null || packageName in SYSTEM_PACKAGES) {
                     LightOpenDecision.LEAVE
                 } else {
-                    LightOpen.notificationDecision(settings, packageName, portrait)
+                    LightOpen.notificationDecision(settings, packageName, portrait, keyguardLocked)
                 }
                 module.log(
                     Log.INFO,
                     TAG,
-                    "LIGHT_OPEN_ISLAND_ANIM_ENTER pkg=$packageName portrait=$portrait decision=$decision " +
-                        "pi=${pendingIntent != null} ${settings.summary()}",
+                    "LIGHT_OPEN_ISLAND_ANIM_ENTER pkg=$packageName portrait=$portrait keyguard=$keyguardLocked " +
+                        "decision=$decision pi=${pendingIntent != null} ${settings.summary()}",
                 )
                 if (decision != LightOpenDecision.FORCE_FREEFORM || packageName == null || pendingIntent == null || context == null) {
                     return@intercept chain.proceed()
@@ -368,8 +397,9 @@ class LightOpenSystemUi(
     ): LightOpenDecision = when {
         target == null || target in SYSTEM_PACKAGES -> LightOpenDecision.LEAVE
         kind == LaunchKind.NOTIFICATION ->
-            LightOpen.notificationDecision(settings, target, isPortrait(context))
-        kind == LaunchKind.CONTROL_CENTER -> LightOpen.controlCenterDecision(settings, target)
+            LightOpen.notificationDecision(settings, target, isPortrait(context), keyguardBlocked(context))
+        kind == LaunchKind.CONTROL_CENTER ->
+            LightOpen.controlCenterDecision(settings, target, keyguardBlocked(context))
         else -> LightOpenDecision.LEAVE
     }
 
@@ -431,16 +461,21 @@ class LightOpenSystemUi(
                 val creatorPackage = runCatching { pendingIntent?.creatorPackage }.getOrNull()
                 val packageName = sbnPackage ?: intentPackage ?: creatorPackage
                 val portrait = context?.let { isPortrait(it) } ?: true
+                val keyguardLocked = if (packageName != null && packageName !in SYSTEM_PACKAGES) {
+                    keyguardBlocked(context)
+                } else {
+                    false
+                }
                 val decision = if (packageName == null || packageName in SYSTEM_PACKAGES) {
                     LightOpenDecision.LEAVE
                 } else {
-                    LightOpen.notificationDecision(settings, packageName, portrait)
+                    LightOpen.notificationDecision(settings, packageName, portrait, keyguardLocked)
                 }
                 module.log(
                     Log.INFO,
                     TAG,
                     "LIGHT_OPEN_NOTIFICATION_ARM_ENTER pkg=$packageName sbn=$sbnPackage intent=$intentPackage " +
-                        "creator=$creatorPackage portrait=$portrait decision=$decision " +
+                        "creator=$creatorPackage portrait=$portrait keyguard=$keyguardLocked decision=$decision " +
                         "entry=${entry != null} ${settings.summary()}",
                 )
                 val token = if (decision == LightOpenDecision.FORCE_FREEFORM &&
@@ -501,12 +536,13 @@ class LightOpenSystemUi(
                 val context = getContext(view?.context ?: tileContext)
                 val intent = tile?.let { longClickIntentOf(it) }
                 val target = intent?.let { context?.let { ctx -> targetPackage(ctx, it) } }
-                val decision = LightOpen.controlCenterDecision(settings, target)
+                val keyguardLocked = keyguardBlocked(context)
+                val decision = LightOpen.controlCenterDecision(settings, target, keyguardLocked)
                 module.log(
                     Log.INFO,
                     TAG,
                     "LIGHT_OPEN_TILE_VIEW_ENTER tile=${tile?.javaClass?.simpleName} target=$target " +
-                        "decision=$decision ${settings.summary()}",
+                        "keyguard=$keyguardLocked decision=$decision ${settings.summary()}",
                 )
                 val token = if (decision == LightOpenDecision.FORCE_FREEFORM && target != null && context != null) {
                     arm(target, pendingIntentLaunch = false, source = "tileView", decision = decision, context = context)
@@ -552,18 +588,18 @@ class LightOpenSystemUi(
                 if (pendingIntent == null || context == null) {
                     return@intercept chain.proceed()
                 }
+                val settings = watcher.current()
+                if (!settings.enabled) return@intercept chain.proceed()
                 val packageName = runCatching { pendingIntent.creatorPackage }.getOrNull()
                 val portrait = isPortrait(context)
-                val settings = watcher.current()
-                val decision = LightOpen.notificationDecision(settings, packageName, portrait)
-                if (settings.enabled) {
-                    module.log(
-                        Log.INFO,
-                        TAG,
-                        "LIGHT_OPEN_NOTIFICATION_ENTER path=$path pkg=$packageName portrait=$portrait " +
-                            "decision=$decision bundle=${readField(self, "\$bundle") != null}",
-                    )
-                }
+                val keyguardLocked = keyguardBlocked(context)
+                val decision = LightOpen.notificationDecision(settings, packageName, portrait, keyguardLocked)
+                module.log(
+                    Log.INFO,
+                    TAG,
+                    "LIGHT_OPEN_NOTIFICATION_ENTER path=$path pkg=$packageName portrait=$portrait " +
+                        "keyguard=$keyguardLocked decision=$decision bundle=${readField(self, "\$bundle") != null}",
+                )
                 if (decision != LightOpenDecision.FORCE_FREEFORM || packageName == null) {
                     return@intercept chain.proceed()
                 }
@@ -605,12 +641,13 @@ class LightOpenSystemUi(
                     tile.javaClass.getMethod("getLongClickIntent").invoke(tile) as? Intent
                 }.getOrNull()
                 val target = intent?.let { targetPackage(context, it) }
-                val decision = LightOpen.controlCenterDecision(settings, target)
+                val keyguardLocked = keyguardBlocked(context)
+                val decision = LightOpen.controlCenterDecision(settings, target, keyguardLocked)
                 module.log(
                     Log.INFO,
                     TAG,
                     "LIGHT_OPEN_CONTROL_CENTER_ENTER tile=${tile.javaClass.simpleName} target=$target " +
-                        "decision=$decision",
+                        "keyguard=$keyguardLocked decision=$decision",
                 )
                 if (target == null || decision != LightOpenDecision.FORCE_FREEFORM) {
                     return@intercept chain.proceed()
@@ -720,17 +757,18 @@ class LightOpenSystemUi(
         // 同一个 API 既被控制中心磁贴用、也被灵动岛/焦点通知用（真机取证：插件 dex 里
         // `miui.systemui.util.FocusNotificationUtil` 与各 `*Tile` 都调它），靠调用栈区分是谁发起的。
         val kind = classifyLaunch()
+        val keyguardLocked = if (kind == LaunchKind.UNKNOWN) false else keyguardBlocked(context)
         val decision = when (kind) {
             LaunchKind.NOTIFICATION ->
-                LightOpen.notificationDecision(settings, target, isPortrait(context))
-            LaunchKind.CONTROL_CENTER -> LightOpen.controlCenterDecision(settings, target)
+                LightOpen.notificationDecision(settings, target, isPortrait(context), keyguardLocked)
+            LaunchKind.CONTROL_CENTER -> LightOpen.controlCenterDecision(settings, target, keyguardLocked)
             LaunchKind.UNKNOWN -> LightOpenDecision.LEAVE
         }
         module.log(
             Log.INFO,
             TAG,
             "LIGHT_OPEN_ARM_INTENT_ENTER source=$source kind=$kind target=$target " +
-                "decision=$decision ${settings.summary()}",
+                "keyguard=$keyguardLocked decision=$decision ${settings.summary()}",
         )
         if (target == null || decision != LightOpenDecision.FORCE_FREEFORM) return null
         return arm(
@@ -790,12 +828,13 @@ class LightOpenSystemUi(
         val packageName = creatorPackage?.takeIf { it !in SYSTEM_PACKAGES }
             ?: innerPackage?.takeIf { it !in SYSTEM_PACKAGES }
         val portrait = isPortrait(context)
-        val decision = LightOpen.notificationDecision(settings, packageName, portrait)
+        val keyguardLocked = keyguardBlocked(context)
+        val decision = LightOpen.notificationDecision(settings, packageName, portrait, keyguardLocked)
         module.log(
             Log.INFO,
             TAG,
             "LIGHT_OPEN_ARM_PI_ENTER source=$source pkg=$packageName creator=$creatorPackage uid=$creatorUid " +
-                "inner=$innerPackage portrait=$portrait decision=$decision",
+                "inner=$innerPackage portrait=$portrait keyguard=$keyguardLocked decision=$decision",
         )
         if (decision != LightOpenDecision.FORCE_FREEFORM || packageName == null) return null
         return arm(packageName, pendingIntentLaunch = true, source = source, decision = decision, context = context)
@@ -855,6 +894,14 @@ class LightOpenSystemUi(
                     return@intercept chain.proceed()
                 }
                 val context = getContext(pending.context)
+                if (context != null && keyguardBlocked(context)) {
+                    module.log(
+                        Log.INFO,
+                        TAG,
+                        "LIGHT_OPEN_OPTIONS_SKIP_KEYGUARD source=${pending.source} pkg=${pending.packageName}",
+                    )
+                    return@intercept chain.proceed()
+                }
                 val bundle = context?.let {
                     freeformBundle(it, pending.packageName, pendingIntentLaunch = pending.pendingIntentLaunch)
                 }
@@ -1051,6 +1098,12 @@ class LightOpenSystemUi(
          * 「下拉小窗」）的是这个更短的窗口（用户 2026-10-23 报的问题）。
          */
         const val ARM_CLEAR_DELAY_MS = 300L
+
+        /**
+         * 锁屏“封口”时长：锁屏点击会跨多个钩子（入口 → Runnable → PendingIntent.send），
+         * 给后续环节留出足够的窗口，避免解锁动画期间 `isKeyguardLocked` 已变 false 时又注入小窗。
+         */
+        const val KEYGUARD_BLOCK_MS = 2000L
 
         /** 通知栏列表里点通知。 */
         const val NOTIFICATION_INJECTED_CLASS =

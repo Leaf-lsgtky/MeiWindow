@@ -873,6 +873,10 @@ adb logcat -s BubbleDrawer | findstr PRESSURE_CALIBRATION
       系统自带的下拉小窗正常打开；日志出现 `LIGHT_OPEN_SKIP_MINI_WINDOW` 或
       `LIGHT_OPEN_OPTIONS_SKIP_MINI_WINDOW`，且不应出现 `LIGHT_OPEN_OPTIONS_APPLIED`
       （我们的点击 bundle 不能盖掉 ROM 自己的下拉小窗 options）
+- [ ] **锁屏通知不接管**（2026-12-02 用户报）：开着「竖屏点通知」时，在锁屏上点一条通知 →
+      先走 MIUI 的解锁流程，然后应用**全屏**打开；日志出现 `LIGHT_OPEN_KEYGUARD_BLOCKED`，
+      `LIGHT_OPEN_NOTIFICATION_ARM_ENTER ... keyguard=true decision=LEAVE`，且不应出现
+      `LIGHT_OPEN_OPTIONS_APPLIED` / `LIGHT_OPEN_SEND_APPLIED`
 
 ### 控制中心（SystemUI 侧）
 - [ ] 开「长按磁贴」：控制中心长按 WiFi / 蓝牙（原生磁贴）→ 设置页小窗打开；
