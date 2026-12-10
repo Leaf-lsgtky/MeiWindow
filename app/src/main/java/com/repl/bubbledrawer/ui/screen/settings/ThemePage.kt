@@ -12,7 +12,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.repl.bubbledrawer.R
-import com.repl.bubbledrawer.app.AppNightMode
 import com.repl.bubbledrawer.app.AppSettings
 import com.repl.bubbledrawer.settings.DropdownRow
 import com.repl.bubbledrawer.settings.SwitchRow
@@ -44,10 +43,11 @@ class ThemeActivity : ComponentActivity() {
                     initialThemeMode = currentThemeMode,
                     initialFloatingNavbar = settings.isFloatingNavbar,
                     initialBlurEnabled = settings.isBlurEnabled,
-                    onThemeModeChange = {
-                        currentThemeMode = it
-                        AppNightMode.apply(this, it.name)
-                    },
+                    // Pure Compose state change: Miuix resolves Light/Dark/Monet from
+                    // [themeMode] directly, so no uiMode flip (and no Activity recreation)
+                    // is needed. Changing uiMode here used to recreate this Activity on
+                    // every selection, which showed up as a flash.
+                    onThemeModeChange = { currentThemeMode = it },
                     onBack = { finish() },
                 )
             }
@@ -77,6 +77,8 @@ fun ThemePage(
                 isBlurEnabled = isBlurEnabled,
             ),
         )
+        // 面板在 SystemUI 进程，读不到上面的 app_settings；同步一份到共享配置。
+        com.repl.bubbledrawer.xposed.SettingsStore.setThemeMode(context, themeMode.name)
     }
 
     val modeNames = listOf(

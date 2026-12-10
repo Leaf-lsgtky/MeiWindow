@@ -31,7 +31,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.repl.bubbledrawer.R
-import com.repl.bubbledrawer.app.AppNightMode
 import com.repl.bubbledrawer.app.AppSettings
 import com.repl.bubbledrawer.ui.component.PagerNavigationSpringSpec
 import com.repl.bubbledrawer.ui.screen.features.FeaturesPageView
@@ -69,14 +68,16 @@ class MainActivity : ComponentActivity() {
 
     private var settingsEpoch by mutableIntStateOf(0)
 
+    // Theme is lifted to the Activity so the 设置 page can switch it in place: changing
+    // this state re-composes BubbleDrawerTheme immediately, with no Activity recreation.
+    private var currentThemeMode by mutableStateOf(ColorSchemeMode.System)
+
     override fun onResume() {
         super.onResume()
         settingsEpoch++
-    }
-
-    override fun onStop() {
-        super.onStop()
-        AppNightMode.apply(this, AppSettings.load(this).themeMode)
+        currentThemeMode = runCatching {
+            ColorSchemeMode.valueOf(AppSettings.load(this).themeMode)
+        }.getOrDefault(ColorSchemeMode.System)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,21 +87,18 @@ class MainActivity : ComponentActivity() {
             window.isNavigationBarContrastEnforced = false
         }
 
+        currentThemeMode = runCatching {
+            ColorSchemeMode.valueOf(AppSettings.load(this).themeMode)
+        }.getOrDefault(ColorSchemeMode.System)
+
         val actions = StoreSettingsActions(applicationContext)
         val stateFlow = SettingsStore.observe(applicationContext)
 
         setContent {
             val appSettings = remember(settingsEpoch) { AppSettings.load(this@MainActivity) }
-            val themeMode = remember(appSettings.themeMode) {
-                try {
-                    ColorSchemeMode.valueOf(appSettings.themeMode)
-                } catch (_: Exception) {
-                    ColorSchemeMode.System
-                }
-            }
 
             BubbleDrawerTheme(
-                themeMode = themeMode,
+                themeMode = currentThemeMode,
                 blurEnabled = appSettings.isBlurEnabled,
             ) {
                 val state by stateFlow.collectAsStateWithLifecycle(
@@ -111,6 +109,13 @@ class MainActivity : ComponentActivity() {
                     state = state,
                     actions = actions,
                     isFloatingNavbar = appSettings.isFloatingNavbar,
+                    themeMode = currentThemeMode,
+                    onThemeModeChange = { mode ->
+                        currentThemeMode = mode
+                        val current = AppSettings.load(this@MainActivity)
+                        AppSettings.save(this@MainActivity, current.copy(themeMode = mode.name))
+                        SettingsStore.setThemeMode(this@MainActivity, mode.name)
+                    },
                 )
             }
         }
@@ -122,6 +127,8 @@ private fun MainContent(
     state: com.repl.bubbledrawer.xposed.SettingsUiState,
     actions: SettingsActions,
     isFloatingNavbar: Boolean,
+    themeMode: ColorSchemeMode,
+    onThemeModeChange: (ColorSchemeMode) -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { 3 })
     var selectedIndex by remember { mutableIntStateOf(0) }
@@ -232,6 +239,8 @@ private fun MainContent(
                         )
                         2 -> SettingsPageView(
                             extraBottomPadding = navBarHeight,
+                            themeMode = themeMode,
+                            onThemeModeChange = onThemeModeChange,
                         )
                     }
                 }
