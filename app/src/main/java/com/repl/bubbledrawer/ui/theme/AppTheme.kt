@@ -11,6 +11,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -19,6 +20,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.repl.bubbledrawer.ui.util.LocalBlurEnabled
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -41,13 +45,13 @@ fun BubbleDrawerTheme(
     lightSurfaceColor: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    // "跟随系统" must follow the *system-wide* appearance. On HyperOS the system dark mode
-    // never touches Configuration.uiMode (even Settings reports nrml while rendering dark),
-    // so we read the HyperOS/MIUI switch via SystemNightMode and keep it fresh with a
-    // ContentObserver: picking 深色/浅色 in system Settings then updates the app live,
-    // without waiting for a restart.
+    // "跟随系统" follows the *actual* system appearance. The value is re-read on every
+    // composition (so it can never go stale) and [systemNightTick] forces a recomposition
+    // whenever the system setting changes or the app comes back to the foreground.
     val context = LocalView.current.context
-    val systemNight = rememberSystemNight(context)
+    val systemNightTick = rememberSystemNightTick(context)
+    // Reading the tick subscribes this scope to it; the value itself is only a change signal.
+    val systemNight = resolveSystemNight(context, systemNightTick)
     val effectiveMode = resolveSystemMode(themeMode, systemNight)
     val controller = remember(effectiveMode, lightSurfaceColor) {
         ThemeController(
@@ -79,19 +83,24 @@ private fun resolveSystemMode(themeMode: ColorSchemeMode, systemNight: Boolean):
 }
 
 /**
- * Observes the system dark-mode switch and re-emits whenever it changes, so a theme
- * switch in system Settings repaints every Compose surface immediately.
+ * Change signal for the system appearance: bumped whenever a relevant Settings value
+ * changes, the configuration changes, or the host returns to the foreground.
  *
- * Both Settings URIs are watched: the HyperOS/MIUI key and the AOSP one, whichever the
- * ROM actually uses.
+ * The value itself is *not* the appearance — callers re-read the real state on each
+ * composition (see [resolveSystemNight]), so a wrong/partial setting can never stick.
+ *
+ * `dark_mode_enable` is watched purely as a trigger: on HyperOS it flips even when the
+ * time schedule keeps the system light, which is exactly what we need to notice the user
+ * touched the switch.
  */
 @Composable
-private fun rememberSystemNight(context: android.content.Context): Boolean {
-    var night by remember { mutableStateOf(SystemNightMode.isSystemNight(context)) }
-    DisposableEffect(context) {
+private fun rememberSystemNightTick(context: android.content.Context): Int {
+    var tick by remember { mutableIntStateOf(0) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(context, lifecycleOwner) {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
-                night = SystemNightMode.isSystemNight(context)
+                tick++
             }
         }
         val cr = context.contentResolver
@@ -103,11 +112,39 @@ private fun rememberSystemNight(context: android.content.Context): Boolean {
             cr.registerContentObserver(
                 Settings.Secure.getUriFor("ui_night_mode"), false, observer)
         }
+        // A time-based schedule flips the appearance without touching those keys, so also
+        // refresh on every resume and on configuration changes.
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        val callbacks = object : android.content.ComponentCallbacks {
+            override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+                tick++
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = Unit
+        }
+        context.applicationContext.registerComponentCallbacks(callbacks)
         onDispose {
             runCatching { cr.unregisterContentObserver(observer) }
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            runCatching { context.applicationContext.unregisterComponentCallbacks(callbacks) }
         }
     }
-    return night
+    return tick
+}
+
+/**
+ * Reads the current system appearance, subscribing to [tick] so the caller recomposes
+ * when it changes. Always a fresh read — never a cached boolean.
+ */
+private fun resolveSystemNight(context: android.content.Context, tick: Int): Boolean {
+    // Reference the tick so this read is tied to the change signal.
+    @Suppress("UNUSED_EXPRESSION")
+    tick
+    return SystemNightMode.isSystemNight(context)
 }
 
 /**
