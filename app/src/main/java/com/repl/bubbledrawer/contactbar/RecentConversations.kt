@@ -429,10 +429,19 @@ class RecentConversations(
                 // 头像的最后一站：MessagingStyle 里那位发送者自己的图标 —— Telegram 的聊天通知就靠它
                 // （通知本身不带大图标，只认 `getLargeIcon` 的话条上只能画应用图标）。
                 ?: runCatching { sender?.icon?.loadDrawable(context) }.getOrNull()
-            cachedIcons[key] = ownAvatar(raw)
-            // 带了头像却复制不出来 = 那张图交到我们手上时已经坏了（ROM 回收了它）。条上会退回应用图标，
-            // 但要留一行证据 —— 否则"这个人怎么没头像"永远查不出原因。
-            if (raw != null && cachedIcons[key] == null) logIconCopyFailed(pkg, key)
+            // **只有真的拿到了自己的副本才写缓存。** 原来这里无条件 `cachedIcons[key] = ownAvatar(raw)`：
+            // 通知没带大图标（`raw == null`）、或那张图交到我们手上时已经坏了（`ownAvatar` 返回 null）
+            // 都会往缓存里钉一个 `null`，而下一条通知被上面的 `containsKey` 挡在门外、**永远不再重试** ——
+            // 这条会话此后就一直退回应用图标，正是 issue #7「QQ/微信小窗头像有时候不能显示正确的头像」。
+            // 拿不到就不写，让下一条通知还有机会。
+            val copy = ownAvatar(raw)
+            if (copy != null) {
+                cachedIcons[key] = copy
+            } else if (raw != null) {
+                // 带了头像却复制不出来 = 那张图交到我们手上时已经坏了（ROM 回收了它）。条上会退回应用图标，
+                // 但要留一行证据 —— 否则"这个人怎么没头像"永远查不出原因。
+                logIconCopyFailed(pkg, key)
+            }
         }
         val conv = Conversation(
             pkg = pkg,

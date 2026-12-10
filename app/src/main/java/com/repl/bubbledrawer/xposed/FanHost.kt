@@ -983,9 +983,22 @@ class FanHost(
         val pm = host.getSystemService(PowerManager::class.java)
         if (pm?.isInteractive == false) return
         hideMorePanel(animated = false) // a fresh stroke always starts from the fan
-        // The fan renders tiles from the cached list; if that list is the boot's locked-user
-        // subset, refresh in the background so the NEXT stroke (and the 更多 panel) is whole.
-        if (repo.cacheNeedsRefresh()) reloadApps("FAN_SHOW")
+        // 扇形的 tile 读的是 `repo.cachedAll()`（见 BubbleDockController.buildPages），而装/卸应用时
+        // `AppCatalogObserver.changed()` 会**立刻**把那个包从缓存里剔除、然后才异步重扫。
+        // 原来这里只是 `reloadApps("FAN_SHOW")`（异步）就接着 `dock.show()` —— 于是这一笔用的仍是
+        // 「已被剔除、还没补回来」的缓存：刚装的应用不在扇形里，刚卸的应用则留下一格取不到图标的空位
+        // （issue #4「卸载后出现空占位、软件补充不上去」）。缓存脏的时候必须**等这次重扫落地**再画。
+        // 只有 dirty 时才会阻塞（装/卸应用后的第一笔），平时 `cacheNeedsRefresh()` 为 false 直接跳过。
+        if (repo.cacheNeedsRefresh()) {
+            val t0 = SystemClock.uptimeMillis()
+            runCatching { kotlinx.coroutines.runBlocking { repo.all() } }
+                .onFailure { logger(Log.WARN, "FAN_SHOW_SYNC_REFRESH_FAILED", it) }
+            logger(
+                Log.INFO,
+                "FAN_SHOW_SYNC_REFRESH ms=${SystemClock.uptimeMillis() - t0} total=${repo.cachedAll().size}",
+                null,
+            )
+        }
         val snap = RemotePrefs.read(prefs)
         // 用户 2026-10-18 的两个开关：黑名单里的应用、横屏的第一次上滑 —— 都不弹扇形。
         // 拦掉之后必须让 forward() 把这一笔的后续事件也丢掉（见 fanSuppressed）。
