@@ -51,7 +51,6 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,7 +103,6 @@ import com.repl.bubbledrawer.ui.util.pageBackdrop
 import com.repl.bubbledrawer.ui.util.pageScroll
 import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
@@ -196,13 +194,6 @@ fun PinManageScreen(
         label = "catalog_position",
     ) { it.toFloat() }
 
-    val coroutineScope = rememberCoroutineScope()
-    var letterScrollJob by remember { mutableStateOf<Job?>(null) }
-
-    LaunchedEffect(model.isSearching, model.selectedTab) {
-        letterScrollJob?.cancel()
-    }
-
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val gridSpan = if (isLandscape) 6 else 4
@@ -226,12 +217,14 @@ fun PinManageScreen(
     val isContentScrolled by remember(activeGridState) {
         computedStateOf { activeGridState.canScrollBackward }
     }
+    // Fast-scroll must track the finger: requestScrollToItem lands on the touched section
+    // immediately. animateScrollToItem used to be restarted on every letter crossed during
+    // a drag; each restart cancelled the previous animation, so a single stroke ended at
+    // an intermediate section and needed a second stroke to reach the touched letter.
     val scrollToSection: (LazyGridState, Int) -> Unit = { grid, index ->
-        letterScrollJob?.cancel()
-        letterScrollJob = coroutineScope.launch { grid.animateScrollToItem(index) }
+        grid.requestScrollToItem(index)
     }
     val switchTab: (Int) -> Unit = { targetPage ->
-        letterScrollJob?.cancel()
         if (model.selectedTab != targetPage) {
             // The shared header must stay at the same vertical position through a tab
             // switch. Only align it while visible; never collapse it or scroll it away.

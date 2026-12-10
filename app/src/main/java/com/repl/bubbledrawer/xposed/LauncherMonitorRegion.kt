@@ -40,18 +40,20 @@ import java.lang.reflect.Method
  * 自己的 `crop` 作为该 spy 窗口的 `touchableRegion`，我们直接在 `mInputSurface` 上执行：
  *
  * ```
- * SurfaceControl.Transaction().setCrop(mInputSurface, Rect(leftCut, 0, width - rightCut, height)).apply()
+ * SurfaceControl.Transaction().setCrop(mInputSurface, Rect(0, 0, width - rightCut, height)).apply()
  * ```
  *
- * - `Rect` 是矩形：把左右两侧各裁掉 `bottomExtentPx`（即用户设置的「沿底边范围」），保留中间完整的
- *   `[leftCut, width - rightCut] × [0, height]` 区域；
- * - **角落按下（`x < leftCut` 或 `x >= width - rightCut`）**：落在 `swipe-up` 的 crop 之外，
+ * - `Rect` 的**左缘必须是 0**（详见 [computeSwipeUpCrop] 的注释）：左缘不为 0 会让 InputDispatcher
+ *   给这个窗口追加 `TRANSLATE -left`，把手势坐标整体左移，桌面的最近任务卡片会跟着左偏、
+ *   而且越往上滑偏得越多。只裁右缘，把 `[0, width - rightCut] × [0, height]` 保留下来；
+ * - **右下角按下（`x >= width - rightCut`）**：落在 `swipe-up` 的 crop 之外，
  *   InputDispatcher 根本不会把 `ACTION_DOWN` 发给桌面的 `swipe-up` 监视器 —— 从根源消除 ~8ms 的跨进程竞速；
- * - **中间底边上滑（`leftCut <= x < width - rightCut`）**：正常落在 crop 内，回桌面 / 悬停进最近任务完全不受影响；
+ * - **左下角：不裁**。这圆角退回 `CornerInputMonitor` 在 `ACTION_DOWN` 的预抢占（`mode=pre-own`）。
+ *   宁可多一次 ~2ms 的竞速，也不能裁左缘；
+ * - **中间底边上滑（`0 <= x < width - rightCut`）**：正常落在 crop 内，回桌面 / 悬停进最近任务完全不受影响；
  *   且 InputDispatcher 只在 `ACTION_DOWN` 时按 `touchableRegion` 选派触摸目标，一旦中间起手，后续手指滑进角落列也不会断流；
  * - **左右侧边返回**：归桌面的 `GestureStubLeft` / `GestureStubRight` 独立窗口管，不走 `swipe-up`，完全不受影响；
- * - **可逆恢复**：模块总开关关闭、或对应边角关闭时，自动把那一侧的裁剪恢复为 `0`（两边都关时 `setCrop(sc, null)`
- *   完全还原成系统默认状态）。
+ * - **可逆恢复**：模块总开关关闭、或右下角关闭时，`setCrop(sc, null)` 完全还原成系统默认状态。
  */
 class LauncherMonitorRegion(
     private val module: XposedModule,
@@ -401,18 +403,40 @@ class LauncherMonitorRegion(
     }
 
     /**
-     * 计算 `swipe-up` 监视器的矩形裁剪区：
+     * 计算 `swipe-up` 监视器的矩形裁剪区。
+     *
+     * ## 为什么左缘永远是 0（「最近任务卡片跟手左偏」的修复）
+     *
+     * `setCrop` 改的不只是「哪块区域算触摸」，它同时改了这个输入窗口的 `frame`：
+     * 裁 `Rect(left, 0, right, height)` 之后，`dumpsys input` 里该监视器会变成
+     * `frame=[left,0][right,height]`，InputDispatcher 还会自动追加一条
+     * `transform (ROT_0) (TRANSLATE) -left` —— 也就是**桌面收到的手势坐标被整体左移了 `left` px**。
+     *
+     * 真机实测（本机 1200×2608，density 3.0，`bottom_dp=64`）：`frame=[193,0][1007,2608]`、
+     * `TRANSLATE -193.0000`。桌面拿这个被平移过的 x 去算「上滑进最近任务」的卡片位置，卡片就落在
+     * 手指左侧；而卡片位移是随上滑进度按比例映射的，于是**滑得越高、左偏被放大得越多**。
+     *
+     * 这个平移是 InputDispatcher 做窗口坐标变换时施加的，模块侧没有公开入口回写桌面窗口坐标去抵消，
+     * 所以唯一干净的做法是**不裁左缘**：左缘为 0 时 `TRANSLATE` 的横向分量恒为 0，坐标与全屏一致。
+     *
+     * 代价：左下角不再靠「裁掉」来屏蔽，退回模块原有的 SystemUI 侧 `ACTION_DOWN` 预抢占
+     * （`CornerInputMonitor` 读到 `ArbiterCropState.excludes()` 为 false → `mode=pre-own`，
+     * 随后 `pilferPointers()`）。右下角仍然靠裁剪屏蔽，无需竞速。
+     *
      * - 返回 `null` 表示不裁剪（恢复全屏默认：`setCrop(sc, null)`）；
-     * - 开启左/右角时，从屏幕左边裁掉 `leftCut` px、从右边裁掉 `rightCut` px，高度保持 `[0, height]`。
+     * - 只裁右缘：`Rect(0, 0, width - rightCut, height)`，右缘的裁剪量与改动前逐像素相同。
      */
     private fun computeSwipeUpCrop(geometry: DisplayGeometry?, snap: RemotePrefs.Snapshot): Rect? {
-        if (!snap.enabled || (!snap.left && !snap.right)) return null
+        if (!snap.enabled || !snap.right) return null
         val (width, height, density) = geometry ?: return null
         if (width <= 0 || height <= 0) return null
         val extentPx = (CornerTriggerRegion.radiusPx(snap.bottomDp, density) + 0.5f).toInt()
-        val (left, right) = launcherCropEdges(width, extentPx, snap.left, snap.right)
-        if (left == 0 && right == width) return null
-        return Rect(left, 0, right, height)
+        // 仍然按「左右都开」算 cut，保证右缘裁剪量与修复前完全一致（零回归）；
+        // 左缘的结果直接丢弃 —— 见上方注释。
+        val (_, right) = launcherCropEdges(width, extentPx, snap.left, snap.right)
+        // right <= 0 会得到一个空 crop（整个窗口收不到触摸），必须退回「不裁」。
+        if (right >= width || right <= 0) return null
+        return Rect(0, 0, right, height)
     }
 
     private data class DisplayGeometry(val width: Int, val height: Int, val density: Float, val rotation: Int)

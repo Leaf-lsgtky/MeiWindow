@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.repl.bubbledrawer.R
 import com.repl.bubbledrawer.settings.ArrowRow
+import com.repl.bubbledrawer.settings.DropdownRow
 import com.repl.bubbledrawer.ui.component.CardItem
 import com.repl.bubbledrawer.ui.component.groupedCardItems
 import com.repl.bubbledrawer.ui.screen.about.AboutActivity
@@ -15,12 +16,32 @@ import com.repl.bubbledrawer.ui.util.LeadSpacer
 import com.repl.bubbledrawer.ui.util.PageBottomSpacer
 import com.repl.bubbledrawer.ui.util.PageScaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 
 @Composable
 fun SettingsPageView(
     extraBottomPadding: Dp = 0.dp,
+    themeMode: ColorSchemeMode = ColorSchemeMode.System,
+    onThemeModeChange: (ColorSchemeMode) -> Unit = {},
 ) {
     val context = LocalContext.current
+
+    val themeValues = listOf(
+        ColorSchemeMode.System,
+        ColorSchemeMode.Light,
+        ColorSchemeMode.Dark,
+        ColorSchemeMode.MonetSystem,
+        ColorSchemeMode.MonetLight,
+        ColorSchemeMode.MonetDark,
+    )
+    val themeNames = listOf(
+        stringResource(R.string.theme_system),
+        stringResource(R.string.theme_light),
+        stringResource(R.string.theme_dark),
+        stringResource(R.string.theme_monet_system),
+        stringResource(R.string.theme_monet_light),
+        stringResource(R.string.theme_monet_dark),
+    )
 
     PageScaffold(
         title = stringResource(R.string.tab_settings),
@@ -35,10 +56,21 @@ fun SettingsPageView(
         groupedCardItems(
             keyPrefix = "settings_interface_group",
             items = listOf(
-                CardItem("theme") {
+                // Theme is now switched right here — no round trip through the 外观与主题
+                // sub-page just to pick light/dark. The sub-page stays for finer options.
+                CardItem("theme_mode") {
+                    DropdownRow(
+                        title = stringResource(R.string.theme_mode),
+                        summary = stringResource(R.string.settings_theme_summary),
+                        items = themeNames,
+                        selectedIndex = themeValues.indexOf(themeMode).coerceAtLeast(0),
+                        onSelect = { onThemeModeChange(themeValues[it]) },
+                    )
+                },
+                CardItem("theme_more") {
                     ArrowRow(
                         title = stringResource(R.string.settings_theme),
-                        summary = stringResource(R.string.settings_theme_summary),
+                        summary = stringResource(R.string.settings_theme_more_summary),
                         onClick = {
                             context.startActivity(Intent(context, ThemeActivity::class.java))
                         },

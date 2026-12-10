@@ -66,6 +66,10 @@ object SettingsStore {
         RemoteBridge.remote?.edit()?.putBoolean(RemotePrefs.KEY_ENABLED, on)?.apply()
     }
 
+    /** 把外观主题推给 SystemUI：小窗里的更多面板要跟着系统/用户的深浅色选择走。 */
+    fun setThemeMode(context: Context, themeMode: String) =
+        putString(context, RemotePrefs.KEY_THEME_MODE, themeMode)
+
     fun setTriggerPos(context: Context, pos: Int) {
         val p = pos.coerceIn(POS_BOTH, POS_RIGHT)
         RemoteBridge.local(context).edit()

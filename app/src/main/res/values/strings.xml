@@ -272,6 +272,7 @@
     <string name="settings_interface">界面与个性化</string>
     <string name="settings_theme">外观与主题</string>
     <string name="settings_theme_summary">主题模式 · 悬浮底栏 · 毛玻璃效果</string>
+    <string name="settings_theme_more_summary">悬浮底栏 · 毛玻璃效果 · 更多外观选项</string>
     <string name="theme_mode">主题模式</string>
     <string name="theme_system">跟随系统</string>
     <string name="theme_light">浅色</string>
