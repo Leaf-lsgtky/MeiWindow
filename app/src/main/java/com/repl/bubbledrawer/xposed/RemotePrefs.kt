@@ -51,6 +51,14 @@ object RemotePrefs {
     const val DEFAULT_RANGE_DP = 96
     const val DEFAULT_FREEFORM = false
 
+    /**
+     * 外观主题（[com.repl.bubbledrawer.app.AppSettings] 的 themeMode）镜像。
+     * 面板跑在 SystemUI 进程，读不到 App 私有的 app_settings 文件；没有这个键它就只会被
+     * 写死成浅色，系统开了夜间模式也不跟着变。
+     */
+    const val KEY_THEME_MODE = "theme_mode"
+    const val DEFAULT_THEME_MODE = "System"
+
     /** 更多面板长宽/图标/文字 默认值与范围 */
     const val KEY_PANEL_W_PCT = "panel_width_pct"
     const val KEY_PANEL_H_PCT = "panel_height_pct"

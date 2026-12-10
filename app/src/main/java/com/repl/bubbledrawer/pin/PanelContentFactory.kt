@@ -1,10 +1,12 @@
 package com.repl.bubbledrawer.pin
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -23,6 +25,7 @@ import com.repl.bubbledrawer.ui.theme.BubbleDrawerTheme
 import com.repl.bubbledrawer.ui.util.rememberBlurBackdrop
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * View-tree owners for a [ComposeView] that lives in a window with NO Activity — the
@@ -137,6 +140,9 @@ class OverlayComposeOwners : LifecycleOwner, ViewModelStoreOwner, SavedStateRegi
  *
  * Font/display scaling note: the caller wraps the Context so the panel ignores the
  * system font scale; [BubbleDrawerTheme] still resolves the same palette.
+ *
+ * Theme note: the panel lives in SystemUI, but follows the theme picked in the app
+ * (mirrored into the shared prefs) instead of being pinned to a white light palette.
  */
 object PanelContentFactory {
     /**
@@ -152,6 +158,7 @@ object PanelContentFactory {
     fun create(
         windowRoot: android.view.ViewGroup,
         context: Context,
+        themeMode: ColorSchemeMode,
         model: PinManageModel,
         iconDp: Int,
         textSp: Int,
@@ -179,15 +186,17 @@ object PanelContentFactory {
         owners.attachTo(windowRoot)
         owners.attachTo(view)
         view.setContent {
-            // Record/sample only this panel page; the surface remains shader-gated by the
-            // shared backdrop helper on unsupported runtime versions.
-            // This panel deliberately stays white, including its sampled glass scene.
-            // Use the matching light palette so system dark mode cannot turn its text white.
+            // The panel follows the app's theme selection (System / Light / Dark / Monet-*).
+            // The window background is a View owned by FanHost, outside Compose, so it has
+            // to be recoloured here too — otherwise a dark Compose page sits on white.
             BubbleDrawerTheme(
-                themeMode = ColorSchemeMode.Light,
+                themeMode = themeMode,
                 blurEnabled = true,
-                lightSurfaceColor = Color.White,
             ) {
+                val panelSurfaceArgb = MiuixTheme.colorScheme.surface.toArgb()
+                SideEffect {
+                    (windowRoot.background as? GradientDrawable)?.setColor(panelSurfaceArgb)
+                }
                 // LocalContext: the themed module-resources context, so R.string/R.color
                 // inside the panel resolve to the MODULE's values.
                 // LocalView: deliberately NOT overridden — compose provides its own

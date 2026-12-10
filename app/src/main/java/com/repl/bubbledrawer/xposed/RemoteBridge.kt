@@ -173,6 +173,11 @@ object RemoteBridge {
 
         val localFunctionDetails = localPrefs.getString(com.repl.bubbledrawer.shortcut.FunctionPinDetails.KEY, null)
         val editor = target.edit()
+            // 主题在 App 自己的 app_settings 文件里（不在 snap/local cfg 中），单独读出来镜像。
+            .putString(
+                RemotePrefs.KEY_THEME_MODE,
+                com.repl.bubbledrawer.app.AppSettings.load(context).themeMode,
+            )
             .putBoolean(RemotePrefs.KEY_ENABLED, snap.enabled)
             .putBoolean(RemotePrefs.KEY_LEFT, snap.left)
             .putBoolean(RemotePrefs.KEY_RIGHT, snap.right)

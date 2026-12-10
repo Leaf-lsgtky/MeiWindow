@@ -2,32 +2,37 @@ package com.repl.bubbledrawer.app
 
 import android.app.UiModeManager
 import android.content.Context
-import androidx.core.content.edit
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 
 /**
- * Makes the system resolve this app's resources by the theme picked inside the app.
+ * DEPRECATED — do not call.
+ *
+ * Changing the app-level night mode via UiModeManager flips Configuration.uiMode, which
+ * recreates every Activity (none of them declare configChanges="uiMode"). Selecting a
+ * theme in 外观与主题 therefore flashed the whole screen on every change. Miuix resolves
+ * Light / Dark / Monet straight from the ColorSchemeMode passed to [BubbleDrawerTheme],
+ * so the theme is now driven purely by Compose state and no uiMode change is needed.
+ * The SystemUI panel gets the same choice through SettingsStore.setThemeMode.
  */
 object AppNightMode {
 
-    private const val PREFS_NAME = "launch_background"
-    private const val KEY_APPLIED = "night_mode"
+    /**
+     * AOSP's MODE_NIGHT_FOLLOW_SYSTEM (-1) is no longer exposed in the current SDK
+     * stubs, but setApplicationNightMode still accepts it. MODE_NIGHT_AUTO (0) is
+     * the time/sensor-driven mode and must not be used for "follow the system".
+     */
+    private const val MODE_NIGHT_FOLLOW_SYSTEM = -1
 
     private fun nightModeFor(themeMode: String): Int = when (themeMode) {
         ColorSchemeMode.Light.name, ColorSchemeMode.MonetLight.name -> UiModeManager.MODE_NIGHT_NO
         ColorSchemeMode.Dark.name, ColorSchemeMode.MonetDark.name -> UiModeManager.MODE_NIGHT_YES
-        else -> UiModeManager.MODE_NIGHT_AUTO
+        else -> MODE_NIGHT_FOLLOW_SYSTEM
     }
 
     fun apply(context: Context, themeMode: String) {
-        val wanted = nightModeFor(themeMode)
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        if (prefs.getInt(KEY_APPLIED, Int.MIN_VALUE) == wanted) return
-        try {
-            context.getSystemService(UiModeManager::class.java)?.setApplicationNightMode(wanted)
-            prefs.edit { putInt(KEY_APPLIED, wanted) }
-        } catch (_: Throwable) {
-            // OEM might refuse, safe to ignore
+        runCatching {
+            context.getSystemService(UiModeManager::class.java)
+                ?.setApplicationNightMode(nightModeFor(themeMode))
         }
     }
 }

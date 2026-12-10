@@ -24,6 +24,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.repl.bubbledrawer.R
 import com.repl.bubbledrawer.bubble.BubbleDockController
 import com.repl.bubbledrawer.bubble.FanPressureDetector
@@ -58,6 +59,7 @@ import com.repl.bubbledrawer.shortcut.FunctionPinDetails
 import com.repl.bubbledrawer.shortcut.FunctionPinStore
 import com.repl.bubbledrawer.contactbar.quickPayTrigger
 import com.repl.bubbledrawer.shortcut.ShortcutItem
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import com.repl.bubbledrawer.shortcut.ShortcutRepository
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.cancel
@@ -1771,14 +1773,26 @@ class FanHost(
             background = GradientDrawable().apply {
                 // MiuiMultiWindowUtils.FREEFORM_ROUND_CORNER = 25.8dp — match the ROM window
                 cornerRadius = 26f * resources.displayMetrics.density
-                setColor(Color.WHITE)
+                // DayNight token: white by day, dark by night. Compose refines this to the
+                // exact Miuix surface colour once the panel content is attached.
+                setColor(ContextCompat.getColor(themed, R.color.fd_sys_color_surface_bright_default))
             }
             clipToOutline = true
             alpha = 0f
         }
+        // The panel runs in SystemUI, where AppSettings' private prefs file is invisible.
+        // The theme choice is mirrored into the shared remote prefs; fall back to System
+        // (which follows the ROM's night switch) for old installs / missing value.
+        val panelThemeMode = runCatching {
+            ColorSchemeMode.valueOf(
+                prefs.getString(RemotePrefs.KEY_THEME_MODE, RemotePrefs.DEFAULT_THEME_MODE)
+                    ?: RemotePrefs.DEFAULT_THEME_MODE,
+            )
+        }.getOrDefault(ColorSchemeMode.System)
         val composeView = PanelContentFactory.create(
             windowRoot = panel,
             context = themed,
+            themeMode = panelThemeMode,
             model = content,
             iconDp = panelSnap.panelIconDp,
             textSp = panelSnap.panelTextSp,
